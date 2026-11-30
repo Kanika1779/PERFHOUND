@@ -210,3 +210,71 @@ def test_queue_only_walks_the_ranking_and_bisect_only_skips_it():
     w = Window(k, ratio=0.6, seed=1)
     r = localize(w, w.commits, prior_on(k), strategy="queue")
     assert r.strategy_used == "queue" and r.index == k and r.tests == 0
+
+
+# -- queue policy of 11/2026: reuse queue samples, cheaper rejects, cost-based queue-or-bisect ----------------
+
+from perfhound.search.scheduler import QueueCost, _level_verdict
+from perfhound.search.sprt import Levels
+
+OLD_QUEUE = dict(switching="fixed", queue_beta=0.05, reuse_queue=False)
+
+
+def test_level_verdict_decides_only_on_clear_samples():
+    lv = Levels(math.log(0.010), math.log(0.013), 0.05, 10, 10)
+    assert _level_verdict([0.0100, 0.0101, 0.0099], lv) == "good"
+    assert _level_verdict([0.0130, 0.0131, 0.0129], lv) == "bad"
+    assert _level_verdict([0.0114, 0.0115], lv) is None          # halfway: no verdict, nothing is counted
+    assert _level_verdict([0.0100], lv) is None                   # one sample is never enough
+
+
+def test_cheap_reject_keeps_the_accept_side():
+    w = DriftWindow(10, 5, ratio=1.3, sigma=0.08, drift=0.0, seed=3)
+    cap = 2 / 3 * min(math.log(0.95 / 0.01), -math.log(0.05 / 0.99))
+    rej = pair_sprt(w, "c6", "c7", math.log(1.3), 0.08, beta=0.2, cap=cap)
+    acc = pair_sprt(w, "c4", "c5", math.log(1.3), 0.08, beta=0.2, cap=cap)
+    assert not rej.confirmed and rej.pairs == 2
+    assert acc.confirmed and acc.llr >= math.log(0.8 / 0.01)
+    assert len(acc.parent_times) == len(acc.commit_times) == acc.pairs
+
+
+def test_cost_rule_skips_the_queue_for_a_flat_prior_and_checks_a_confident_one():
+    for t in range(10):
+        k = random.Random(t).randint(1, N)
+        w = Window(k, ratio=0.6, seed=t)
+        assert localize(w, w.commits).queue_checks == 0
+        w = Window(k, ratio=0.6, seed=t)
+        r = localize(w, w.commits, prior_on(k))
+        assert r.queue_checks >= 1 and r.index == k
+
+
+def test_cost_rule_rejects_unknown_policy():
+    w = Window(5, seed=0)
+    with pytest.raises(ValueError):
+        localize(w, w.commits, prior_on(5), switching="sometimes")
+
+
+def test_new_queue_policy_costs_fewer_runs_than_the_old_one_on_a_wrong_ranking():
+    old, new, hits = [], [], 0
+    for t in range(40):
+        k = random.Random(t).randint(1, N)
+        wrong = N + 1 - k if N + 1 - k != k else (k % N) + 1
+        w = Window(k, ratio=0.75, seed=t)
+        old.append(localize(w, w.commits, prior_on(wrong), **OLD_QUEUE).runs)
+        w = Window(k, ratio=0.75, seed=t)
+        r = localize(w, w.commits, prior_on(wrong))
+        new.append(r.runs)
+        hits += r.index == k
+    assert hits >= 38
+    assert statistics.mean(new) < statistics.mean(old)
+
+
+def test_queue_cost_estimates_are_sane():
+    lv = Levels(math.log(0.005), math.log(0.0059), 0.08, 10, 10)
+    c = QueueCost.from_levels(lv, lv.bad - lv.good, anchor=True, alpha=0.01, beta=0.2,
+                              cap=2 / 3 * min(math.log(0.95 / 0.01), -math.log(0.05 / 0.99)))
+    assert c.reject_runs < c.accept_runs
+    flat = [1 / 208] * 208
+    assert not c.worth_checking(flat, 0)                       # 0.5 % is not worth a direct check
+    peaked = [0.5] + [0.5 / 207] * 207
+    assert c.worth_checking(peaked, 0)

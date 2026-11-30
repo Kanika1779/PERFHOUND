@@ -243,3 +243,34 @@ def test_trace_files_reports_the_code_the_timed_statement_runs(slow_fast_repo, t
     with BenchmarkRunner(case, repo, sys.executable, worktree_dir=tmp_path / "wt") as r:
         files = r.trace_files(head)
     assert files == {"slowpkg/core.py"}          # not setup_only.py (setup), not unused.py, not the stdlib
+
+
+@pytest.mark.skipif(sys.platform == "win32",
+                    reason="Windows process start-up varies by 20-40 ms (antivirus, Smart App Control), more than the "
+                           "27 ms this test needs to see; short command benchmarks there should print their own "
+                           "timing (metric: regex), like examples/networkx_command.yaml")
+def test_command_wall_time_is_exact_not_rounded_to_the_guard_poll(slow_fast_repo, tmp_path):
+    """30 ms vs 3 ms commands must measure ~30 ms and ~3 ms, not both ~50 ms (the guard polls every 50 ms)."""
+    repo, slow, fast = slow_fast_repo
+    case = RegressionCase(case_id="t:cmd", source="t", repo=str(repo), language="python", good=slow, bad=fast,
+                          direction="faster",
+                          benchmark=BenchmarkSpec(name="cmd", framework="command",
+                                                  command='python -c "from slowpkg.core import work; work(); print(7)"'))
+    with BenchmarkRunner(case, repo, sys.executable, worktree_dir=tmp_path / "wt", warmup=0) as r:
+        slow_t, fast_t = [], []
+        for _ in range(4):                        # interleaved: machine drift hits both commits alike
+            slow_t.append(r.run_once(slow).value)
+            fast_t.append(r.run_once(fast).value)
+    # the 27 ms sleep difference is seen. Polled at 50 ms, Linux read both as ~52 ms (diff ~0). The upper bound
+    # is loose on purpose: on Windows process start-up and antivirus scans add tens of ms (seen: 52 ms diff).
+    assert 0.015 < min(slow_t) - min(fast_t) < 0.12
+
+
+def test_command_metric_regex_still_reads_the_command_output(slow_fast_repo, tmp_path):
+    repo, slow, fast = slow_fast_repo
+    case = RegressionCase(case_id="t:rx", source="t", repo=str(repo), language="python", good=slow, bad=fast,
+                          direction="faster",
+                          benchmark=BenchmarkSpec(name="cmd", framework="command", command='python -c "print(\'took 4.5 s\')"',
+                                                  metric={"type": "regex", "pattern": r"took ([0-9.]+)"}))
+    with BenchmarkRunner(case, repo, sys.executable, worktree_dir=tmp_path / "wt", warmup=0) as r:
+        assert r.run_once(slow).value == 4.5

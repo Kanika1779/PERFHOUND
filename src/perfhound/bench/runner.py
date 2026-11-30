@@ -68,6 +68,17 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
+_WALL_MARK = "__PERFHOUND_WALL__ "
+# runs argv[1] through the shell, waits for it (no polling: exact end time), prints its wall time last
+_TIMER = ("import subprocess, sys, time\n"
+          "t = time.perf_counter()\n"
+          "code = subprocess.call(sys.argv[1], shell=True)\n"
+          "dt = time.perf_counter() - t\n"
+          "sys.stdout.flush()\n"
+          f"print({_WALL_MARK!r} + repr(dt), flush=True)\n"
+          "sys.exit(code)\n")
+
+
 def read_metric(metric: dict, stdout: str, wall: float) -> float:
     """One sample's number: wall time of the command, a regex capture, or a key of the last JSON line."""
     import re
@@ -290,10 +301,19 @@ class BenchmarkRunner:
         return sample
 
     def _one_command(self, commit: str, tree: Path, env: dict) -> Sample:
+        """One run of the benchmark command. Its wall time is measured INSIDE a tiny Python wrapper that
+        blocks on the command (_TIMER): the guard loop in _run_guarded only polls every 50-250 ms, so the
+        outer clock would round every run up to the next poll - found 2026-11-30, a 31 ms and a 40 ms
+        command both measured 52 ms and the slowdown vanished. Script workloads time themselves (harness).
+        """
         b = self.case.benchmark
         start = time.perf_counter()
-        code, out, err = self._run_guarded(b.command, env, commit, shell=True, cwd=tree)
+        code, out, err = self._run_guarded([sys.executable, "-c", _TIMER, b.command], env, commit, cwd=tree)
         wall = time.perf_counter() - start
+        lines = out.rstrip("\n").split("\n") if out else []
+        if lines and lines[-1].startswith(_WALL_MARK):
+            wall = float(lines[-1][len(_WALL_MARK):])
+            out = "\n".join(lines[:-1]) + ("\n" if len(lines) > 1 else "")
         self.runs += 1
         if code != 0:
             raise BenchmarkError(f"{commit[:10]}: benchmark command failed (exit {code}): {b.command}\n{(err or out).strip()[-1500:]}")

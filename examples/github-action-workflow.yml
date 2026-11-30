@@ -1,0 +1,38 @@
+# Copy to .github/workflows/perfhound.yml in YOUR repository, then: Actions tab -> perfhound -> Run workflow.
+# Perfhound benchmarks every commit it tests on GitHub's machine and names the commit that made it slow.
+name: perfhound
+
+on:
+  workflow_dispatch:
+    inputs:
+      good:
+        description: "Last fast commit / tag (e.g. v1.2.0)"
+        required: true
+      bad:
+        description: "Slow commit / tag / branch (empty = this branch)"
+        required: false
+      benchmark:
+        description: "Command that shows the slowdown"
+        required: true
+        default: 'python -c "import mylib; mylib.slow_function()"'
+
+jobs:
+  find-slow-commit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                       # Perfhound needs the history between good and bad
+      - id: perfhound
+        uses: Kanika1779/PERFHOUND@main
+        with:
+          good: ${{ inputs.good }}
+          bad: ${{ inputs.bad }}
+          benchmark: ${{ inputs.benchmark }}
+          # install: auto                      # pip install -e . (default); or your own command
+          # setup: python setup.py build_ext -i   # only for C extensions: built once per tested commit
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}   # optional: LLM ranks the suspects
+      - run: |
+          echo "culprit: ${{ steps.perfhound.outputs.culprit }}"
+          echo "         ${{ steps.perfhound.outputs.subject }}"

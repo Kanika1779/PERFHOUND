@@ -1,0 +1,91 @@
+{
+  "cases": 23,
+  "repeats": 50,
+  "stat": "mean",
+  "table": [
+    {
+      "method": "bisect1",
+      "cases": 23,
+      "accuracy": 0.6426086956521739,
+      "false_loc": 0.10173913043478261,
+      "unresolved": 0,
+      "no_change": 0.25565217391304346,
+      "mean_runs": 21.957391304347826,
+      "median_runs": 14.0,
+      "mean_tests": 3.1226086956521737,
+      "reuse_pct": 0.0
+    },
+    {
+      "method": "bisect5",
+      "cases": 23,
+      "accuracy": 0.691304347826087,
+      "false_loc": 0.05304347826086957,
+      "unresolved": 0,
+      "no_change": 0.25565217391304346,
+      "mean_runs": 34.46086956521739,
+      "median_runs": 30.0,
+      "mean_tests": 3.1252173913043477,
+      "reuse_pct": 0.0
+    },
+    {
+      "method": "pba_uniform",
+      "cases": 23,
+      "accuracy": 0.6817391304347826,
+      "false_loc": 0.0408695652173913,
+      "unresolved": 0.029565217391304348,
+      "no_change": 0.25565217391304346,
+      "mean_runs": 67.7695652173913,
+      "median_runs": 35.0,
+      "mean_tests": 6.236521739130435,
+      "reuse_pct": 42.50593443253994
+    },
+    {
+      "method": "pba_retrieval",
+      "cases": 23,
+      "accuracy": 0.72,
+      "false_loc": 0.01565217391304348,
+      "unresolved": 0.022608695652173914,
+      "no_change": 0.25565217391304346,
+      "mean_runs": 55.834782608695654,
+      "median_runs": 29.0,
+      "mean_tests": 4.5486956521739135,
+      "reuse_pct": 37.54399626226444
+    },
+    {
+      "method": "pba_llm",
+      "cases": 23,
+      "accuracy": 0.7260869565217392,
+      "false_loc": 0.0052173913043478265,
+      "unresolved": 0.034782608695652174,
+      "no_change": 0.25565217391304346,
+      "mean_runs": 52.43913043478261,
+      "median_runs": 23.0,
+      "mean_tests": 2.803478260869565,
+      "reuse_pct": 43.57681784263328
+    },
+    {
+      "method": "hybrid_2026_10",
+      "cases": 23,
+      "accuracy": 0.72,
+      "false_loc": 0.006956521739130435,
+      "unresolved": 0.02782608695652174,
+      "no_change": 0.25565217391304346,
+      "mean_runs": 50.11913043478261,
+      "median_runs": 16.0,
+      "mean_tests": 1.0034782608695652,
+      "reuse_pct": 46.862258618595696
+    },
+    {
+      "method": "perfhound",
+      "cases": 23,
+      "accuracy": 0.7226086956521739,
+      "false_loc": 0.01565217391304348,
+      "unresolved": 0.02434782608695652,
+      "no_change": 0.25565217391304346,
+      "mean_runs": 41.345217391304345,
+      "median_runs": 16.0,
+      "mean_tests": 0.5678260869565217,
+      "reuse_pct": 37.90565125034177
+    }
+  ]
+}

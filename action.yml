@@ -1,0 +1,152 @@
+name: "Perfhound — find the commit that made your code slow"
+description: "LLM-ranked suspects + sequential statistical tests (SPRT) on real benchmark runs: names the commit that changed performance."
+branding:
+  icon: "search"
+  color: "orange"
+
+inputs:
+  good:
+    description: "Last commit / tag / branch that was still FAST (e.g. v1.2.0)"
+    required: true
+  bad:
+    description: "First commit / tag / branch that is SLOW. Empty: the commit this workflow runs on."
+    required: false
+    default: ""
+  benchmark:
+    description: "Shell command whose run time is measured, run inside each tested commit (e.g. python bench/speed.py). Not needed with 'config'."
+    required: false
+    default: ""
+  install:
+    description: "Run ONCE before the search to install dependencies. 'auto' = pip install -e . (if pyproject.toml / setup.py) or -r requirements.txt; '' = nothing."
+    required: false
+    default: "auto"
+  setup:
+    description: "Run once PER TESTED COMMIT before benchmarking it (e.g. to build C extensions). Pure-Python code needs nothing: each commit's code is put first on PYTHONPATH."
+    required: false
+    default: ""
+  metric-regex:
+    description: "Measure a number printed by the benchmark instead of wall time, e.g. 'took ([0-9.]+) s'"
+    required: false
+    default: ""
+  direction:
+    description: "slower (default) or faster"
+    required: false
+    default: "slower"
+  config:
+    description: "Path of a perfhound.yaml in the repository (instead of good / bad / benchmark)"
+    required: false
+    default: ""
+  strategy:
+    description: "hybrid (default: suspect queue + bisection), bisect, or queue"
+    required: false
+    default: "hybrid"
+  stat:
+    description: "How one benchmark process becomes one sample: min (default, steadiest on shared CI machines), mean, median"
+    required: false
+    default: "min"
+  gemini-api-key:
+    description: "Optional. With a Gemini key an LLM reads every commit to rank suspects; without one the ranking uses retrieval + execution trace."
+    required: false
+    default: ""
+  github-prs:
+    description: "'true' = also read the pull request title/description of each commit"
+    required: false
+    default: "false"
+  github-token:
+    description: "Token for reading pull requests (github-prs: true)"
+    required: false
+    default: ${{ github.token }}
+  python-version:
+    description: "Python for Perfhound and the benchmark"
+    required: false
+    default: "3.12"
+  output-dir:
+    description: "Folder (inside the workspace) for result.md, report.json, range.json, run.log"
+    required: false
+    default: "perfhound-result"
+
+outputs:
+  culprit:
+    description: "Full sha of the culprit commit (empty if none was found with confidence)"
+    value: ${{ steps.run.outputs.culprit }}
+  subject:
+    description: "Commit message subject of the culprit"
+    value: ${{ steps.run.outputs.subject }}
+  confidence:
+    description: "Posterior probability of the culprit"
+    value: ${{ steps.run.outputs.confidence }}
+  stopped:
+    description: "confident | uncertain | budget | no_change"
+    value: ${{ steps.run.outputs.stopped }}
+  runs:
+    description: "Benchmark runs used"
+    value: ${{ steps.run.outputs.runs }}
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Perfhound
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --quiet "$ACTION_PATH[bench]"
+
+    - name: Full git history
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      run: |
+        if ! git rev-parse --git-dir > /dev/null 2>&1; then
+          echo "::error::No git repository here. Add 'actions/checkout@v4' with 'fetch-depth: 0' before this step."
+          exit 1
+        fi
+        if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+          echo "Shallow checkout: fetching the full history"
+          git fetch --quiet --unshallow --tags
+        fi
+
+    - name: Install the project's dependencies
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        INSTALL: ${{ inputs.install }}
+      run: |
+        if [ "$INSTALL" = "auto" ]; then
+          if [ -f pyproject.toml ] || [ -f setup.py ]; then python -m pip install --quiet -e .
+          elif [ -f requirements.txt ]; then python -m pip install --quiet -r requirements.txt
+          else echo "nothing to install"; fi
+        elif [ -n "$INSTALL" ]; then
+          eval "$INSTALL"
+        fi
+
+    - name: Find the culprit
+      id: run
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_GOOD: ${{ inputs.good }}
+        INPUT_BAD: ${{ inputs.bad || github.sha }}
+        INPUT_BENCHMARK: ${{ inputs.benchmark }}
+        INPUT_SETUP: ${{ inputs.setup }}
+        INPUT_METRIC_REGEX: ${{ inputs.metric-regex }}
+        INPUT_DIRECTION: ${{ inputs.direction }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_STRATEGY: ${{ inputs.strategy }}
+        INPUT_STAT: ${{ inputs.stat }}
+        INPUT_GITHUB_PRS: ${{ inputs.github-prs }}
+        INPUT_OUTPUT_DIR: ${{ inputs.output-dir }}
+        GEMINI_API_KEY: ${{ inputs.gemini-api-key }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: python "$ACTION_PATH/scripts/action_run.py"
+
+    - name: Upload the report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: perfhound-result
+        path: ${{ github.workspace }}/${{ inputs.output-dir }}
+        if-no-files-found: ignore

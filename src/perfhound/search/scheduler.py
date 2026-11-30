@@ -46,6 +46,23 @@ Simulated (208 commits, 18 % change, wrong 57 % prior, 100 windows; /tmp sim in 
     noise 12 % + drift            0.49 / 0.33 / 94                         0.59 / 0.02 / 267
   Price: ~2-3x the runs. The rest of the new method's misses are "uncertain"/"budget" (it says it does
   not know) instead of a wrong answer. error=0.05, anchor=False, confirm=False = the original method.
+
+QUEUE POLICY UPDATE (2026-11-30): three changes to the hybrid queue, all on by default (localize: switching,
+queue_beta, reuse_queue; the October behaviour = switching="fixed", queue_beta=0.05, reuse_queue=False).
+  1. reuse_queue: the parent and suspect samples a queue check takes anyway become bisection verdicts.
+  2. queue_beta 0.2: cheaper REJECTS (a wrong reject is recoverable); accept stays at alpha 1 %.
+  3. switching="cost": check the next suspect only while that is expected to cost fewer runs than bisecting.
+Simulated, 208 commits, 18 % change, networkx-shaped LLM prior (top 10 = 17 %..5 %), 60 windows each;
+mean runs (all 100 % correct at 8 % noise, 0 confident-wrong):
+    culprit in the prior   plain PBA   October hybrid   new hybrid
+    strong (60 %)             47.1         37.1            39.8     (more false rejects of a right #1)
+    rank 1                    60.3         44.8            39.1
+    rank 3                    76.2         65.5            57.4
+    rank 5                    74.8        112.0            66.0     (networkx 3.2->3.3 was this case)
+    not in top 10            115.7        162.3           121.8
+    flat prior               101.9        101.9           101.9
+  At 12 % noise the ordering is the same except "strong" (84 -> 96 runs). Simulation, not evidence: the
+  real comparison is scripts/run_search.py on recorded windows (methods hybrid_2026_10 vs perfhound).
 """
 
 from __future__ import annotations
@@ -54,7 +71,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Sequence
 
-from .sprt import BAD, GOOD, Levels, Verdict, calibrate, classify, estimate_levels
+from .sprt import BAD, GOOD, SPRT, Levels, Verdict, calibrate, classify, estimate_levels
 
 
 class SPRTTester:
@@ -138,6 +155,8 @@ class Confirmation:
     phase: str = "check"
     rank: int | None = None   # position in the suspicion queue (phase "queue")
     prior: float | None = None
+    parent_times: tuple[float, ...] = ()   # raw samples of this check (seconds): reused as level evidence
+    commit_times: tuple[float, ...] = ()
 
 
 def _posterior(prior_log: list[float], agree: list[int], disagree: list[int], errors) -> list[float]:
@@ -162,7 +181,8 @@ def _posterior(prior_log: list[float], agree: list[int], disagree: list[int], er
 
 def pair_sprt(source, parent: str, commit: str, expected_log: float, sigma: float, *, alpha: float = 0.01,
               beta: float = 0.05, min_pairs: int = 2, max_pairs: int | None = None, cap_factor: float = 2 / 3,
-              phase: str = "check", start_llr: float = 0.0, pairs_before: int = 0) -> Confirmation:
+              phase: str = "check", start_llr: float = 0.0, pairs_before: int = 0,
+              cap: float | None = None) -> Confirmation:
     """Is `commit` the culprit? Paired SPRT on  d = log(time(commit)) - log(time(parent)).
 
         H1 (culprit):     d ~ N(D, s^2)    D = calibrated log change good -> bad (sign: slower / faster)
@@ -174,21 +194,27 @@ def pair_sprt(source, parent: str, commit: str, expected_log: float, sigma: floa
     No decision after max_pairs -> REJECT (forced): never accept without the evidence.
     max_pairs None: ~2.5x the pairs a clean case needs (one pair moves the LLR by at most D^2 / (2 s^2)),
     between 12 and 40 - a weak change on a noisy machine gets more pairs, a clear one stops at 2.
+    cap None: cap_factor * min(upper, -lower). The queue passes the cap of the default beta 0.05 together
+    with a larger beta: rejects get cheaper without making one lucky pair enough to ACCEPT.
+    The raw samples are returned (parent_times, commit_times) so the caller can reuse them.
     """
     D = abs(expected_log)
     sign = 1.0 if expected_log >= 0 else -1.0
     s2 = 2 * max(sigma, 0.01) ** 2
     upper, lower = math.log((1 - beta) / alpha), math.log(beta / (1 - alpha))
-    cap = cap_factor * min(upper, -lower)
+    if cap is None:
+        cap = cap_factor * min(upper, -lower)
     if max_pairs is None:
         step = max(D * D / (2 * s2), 1e-6)
         max_pairs = int(min(max(math.ceil(2.5 * upper / min(step, cap)), 12), 40))
     llr, ds, decision = start_llr, [], None          # start_llr: a previous, undecided check of the same pair
+    ps, cs = [], []
     for i in range(max_pairs):
         if i % 2 == 0:
             p = source.draw(parent); c = source.draw(commit)
         else:
             c = source.draw(commit); p = source.draw(parent)
+        ps.append(p); cs.append(c)
         d = sign * (math.log(c) - math.log(p))
         ds.append(d)
         dc = min(max(d, 0.0), D)
@@ -203,7 +229,7 @@ def pair_sprt(source, parent: str, commit: str, expected_log: float, sigma: floa
     forced = decision is None
     ratios = sorted(math.exp(sign * x) for x in ds)
     return Confirmation(commit, parent, len(ds) + pairs_before, ratios[len(ratios) // 2], math.exp(expected_log),
-                        bool(decision), llr, forced, phase)
+                        bool(decision), llr, forced, phase, parent_times=tuple(ps), commit_times=tuple(cs))
 
 
 def confirm_boundary(source, parent: str, commit: str, expected_log: float, *, sigma: float = 0.08,
@@ -212,10 +238,86 @@ def confirm_boundary(source, parent: str, commit: str, expected_log: float, *, s
     return pair_sprt(source, parent, commit, expected_log, sigma, alpha=alpha, **kw)
 
 
+def _level_verdict(times: Sequence[float], levels: Levels) -> str | None:
+    """Replay already-measured samples of ONE commit through a STRICT SPRT (alpha = beta = 1 %).
+
+    Returns "good" / "bad" only if the SPRT decides on these samples alone (not forced), else None.
+    Used for the samples a queue check took anyway: the parent and the suspect are each at the good or the
+    bad level, which says on which side of them the culprit is - two bisection verdicts for zero new runs.
+    Strict on purpose (selection bias): a queue check that wrongly REJECTED the real culprit did so because
+    its samples happened to look flat, and exactly those samples would then vote the wrong way. With
+    alpha = beta = 5 % that cost runs on simulated 208-commit windows (strong prior: 37 -> 41 runs); at 1 %
+    it no longer does, and a wrong ranking saves ~10 runs (162 -> 151; 112 -> 102 with the culprit at #5).
+    """
+    if len(times) < 2:
+        return None
+    t = SPRT(levels, alpha=0.01, beta=0.01, max_samples=len(times))
+    for x in times:
+        if t.update(x) is not None:
+            break
+    if t.decision is None or t.forced:
+        return None
+    return t.decision
+
+
+def _entropy_bits(p: Sequence[float]) -> float:
+    return -sum(x * math.log2(x) for x in p if x > 0)
+
+
+@dataclass(frozen=True)
+class QueueCost:
+    """Expected benchmark runs, from calibration, for the queue-or-bisect decision.
+
+    A paired check moves its LLR by about step = D^2 / (2 s^2) per pair (capped); a bisection test moves the
+    single-sample SPRT by d^2 / 2 per sample (d = D / sigma, capped), plus one anchor run. Bisection to the
+    end costs ~ entropy(posterior) tests (Horstein: each test halves the remaining uncertainty) + the final
+    paired check. These are estimates, not promises: they decide the ORDER of work, the SPRTs decide answers.
+    bisect_factor: the textbook count is far too low in practice - soft updates with a learned error rate,
+    extra samples near the boundary and the anchor runs. Measured on simulated 208-commit windows (18 %
+    change, 8 % noise, flat prior): 13.5 tests for 7.7 bits, ~6.4 runs per test, i.e. ~3.5x the textbook
+    estimate. Default 3.5; refit it on the TUNING half of the recorded windows, never on the test half.
+    """
+    accept_runs: float
+    reject_runs: float
+    test_runs: float
+    confirm_runs: float
+    reject_factor: float          # how much a rejected suspect's probability shrinks (beta / (1 - alpha))
+    bisect_factor: float = 3.5
+
+    @classmethod
+    def from_levels(cls, levels: Levels, expected_log: float, *, anchor: bool, alpha: float, beta: float,
+                    cap: float, bisect_factor: float = 3.5) -> "QueueCost":
+        D = abs(expected_log)
+        s2 = 2 * max(levels.sigma, 0.01) ** 2
+        step = max(min(D * D / (2 * s2), cap), 1e-6)
+        pairs = lambda thr: max(2, math.ceil(thr / step))
+        acc = pairs(math.log((1 - beta) / alpha))
+        rej = pairs(-math.log(beta / (1 - alpha)))
+        conf = pairs(math.log(0.95 / 0.05))
+        thr1 = math.log(0.95 / 0.05)                              # bisection tester: SPRT alpha = beta = 5 %
+        d = D / max(levels.sigma, 0.01)
+        step1 = max(min(d * d / 2, 2 / 3 * thr1), 1e-6)
+        test = max(2, math.ceil(thr1 / step1)) + (1 if anchor else 0)
+        return cls(2 * acc, 2 * rej, test, 2 * conf, beta / (1 - alpha), bisect_factor)
+
+    def bisect_runs(self, post: Sequence[float]) -> float:
+        return self.bisect_factor * self.test_runs * _entropy_bits(post) + self.confirm_runs
+
+    def worth_checking(self, post: Sequence[float], j: int) -> bool:
+        """Check suspect j directly iff that is expected to cost fewer runs than bisecting right away."""
+        p = post[j]
+        after = list(post)
+        after[j] *= self.reject_factor
+        after = _normalize(after)
+        with_check = p * self.accept_runs + (1 - p) * (self.reject_runs + self.bisect_runs(after))
+        return with_check < self.bisect_runs(post)
+
+
 def localize(source, commits: Sequence[str], prior: Sequence[float] | None = None, *, tester=None,
              error: float | str = "auto", update: str = "soft", confidence: float = 0.95, max_tests: int = 40,
              calibration: dict | None = None, on_step=None, confirm: bool = True, max_rejections: int = 3,
-             anchor: bool = True, strategy: str = "hybrid", queue_size: int = 5) -> SearchResult:
+             anchor: bool = True, strategy: str = "hybrid", queue_size: int = 5, switching: str = "cost",
+             queue_beta: float = 0.2, reuse_queue: bool = True, bisect_factor: float = 3.5) -> SearchResult:
     """commits = [good, c1, ..., cn]; prior over c1..cn (None = uniform). Returns the culprit estimate.
 
     strategy  "hybrid" (default): QUEUE first - the `queue_size` most suspicious commits of the prior (LLM
@@ -225,6 +327,19 @@ def localize(source, commits: Sequence[str], prior: Sequence[float] | None = Non
               costs at most `queue_size` checks extra.
               "queue": only the queue, through every commit in suspicion order (no bisection).
               "bisect": only bisection (the method before the queue was added).
+    switching  (hybrid) "cost" (default): before each suspect, compare the expected runs of checking it
+              directly with the expected runs of bisecting right away (QueueCost, from calibration); check
+              it only if that is cheaper. A flat or wrong ranking goes to bisection after 0-1 checks, a
+              confident one is checked first. Never more than `queue_size` checks. `bisect_factor` scales
+              the bisection estimate (QueueCost) - refit on tuning cases.
+              "fixed": the `queue_size` most suspicious commits with prior > 1.5 / n (the version of 10/2026).
+    queue_beta  beta of the queue's paired SPRT (default 0.2; was 0.05). A wrong REJECT is cheap - the
+              suspect keeps part of its probability and bisection can come back to it - while a wrong
+              ACCEPT is a wrong answer, so alpha stays 1 % and the per-pair cap stays that of beta 0.05.
+    reuse_queue  (default True) a queue check measures parent and suspect anyway; each of those sample sets
+              is replayed through the bisection SPRT and, if it decides, counted as a bisection verdict at
+              that commit (zero new runs). False = the version of 10/2026.
+    Old behaviour exactly: switching="fixed", queue_beta=0.05, reuse_queue=False.
 
     error   "auto" (default): the test error rate is learned from the verdicts (mixture over ERROR_GRID);
             a number: fixed soft-bisection error rate (the original method); update="hard": e = 0.
@@ -268,15 +383,51 @@ def localize(source, commits: Sequence[str], prior: Sequence[float] | None = Non
 
     expected_log = cal.levels.bad - cal.levels.good
     queue_checks: list[Confirmation] = []
+    if strategy == "hybrid" and switching not in ("cost", "fixed"):
+        raise ValueError("switching must be 'cost' or 'fixed'")
     if strategy in ("hybrid", "queue"):
+        q_alpha = 0.01
+        q_beta = queue_beta if strategy == "hybrid" else 0.05
+        q_cap = 2 / 3 * min(math.log(0.95 / q_alpha), -math.log(0.05 / (1 - q_alpha)))   # cap of beta 0.05
+        cost = QueueCost.from_levels(cal.levels, expected_log, anchor=anchor, alpha=q_alpha, beta=q_beta,
+                                     cap=q_cap, bisect_factor=bisect_factor)
         order = sorted(range(n), key=lambda i: (-base[i], -i))         # most suspicious first; ties: later
-        if strategy == "hybrid":                                       # a flat prior has no "top suspects"
+        if strategy == "hybrid" and switching == "fixed":              # a flat prior has no "top suspects"
             order = [j for j in order[:queue_size] if base[j] > 1.5 / n]
-        for rank, j in enumerate(order, start=1):
-            cf = pair_sprt(source, commits[j], commits[j + 1], expected_log, cal.levels.sigma, phase="queue")
+        tested: set[int] = set()
+        rank = 0
+        while True:
+            if strategy == "hybrid" and switching == "cost":
+                if len(queue_checks) >= queue_size:
+                    break
+                left = [i for i in range(n) if i not in tested]
+                if not left:
+                    break
+                j = max(left, key=lambda i: (post[i], i))              # CURRENT posterior: queue evidence counts
+                if not cost.worth_checking(post, j):
+                    break
+            else:
+                if rank >= len(order):
+                    break
+                j = order[rank]
+            rank += 1
+            tested.add(j)
+            cf = pair_sprt(source, commits[j], commits[j + 1], expected_log, cal.levels.sigma, phase="queue",
+                           alpha=q_alpha, beta=q_beta, cap=q_cap)
             cf = Confirmation(**{**cf.__dict__, "rank": rank, "prior": base[j]})
             queue_checks.append(cf)
             prior_log[j] += cf.llr                                     # Bayes: P(pairs | j) / P(pairs | not j)
+            if reuse_queue and strategy == "hybrid" and not cf.confirmed:
+                for m, times in ((j, cf.parent_times), (j + 1, cf.commit_times)):
+                    if 1 <= m <= n - 1:                                # c0 = good and cn = bad say nothing new
+                        label = _level_verdict(times, cal.levels)
+                        if label is not None:
+                            bad = label == BAD
+                            for i in range(n):
+                                if (i + 1 <= m) == bad:
+                                    agree[i] += 1
+                                else:
+                                    disagree[i] += 1
             post = _posterior(prior_log, agree, disagree, errors)
             if on_step:
                 on_step(cf, post)

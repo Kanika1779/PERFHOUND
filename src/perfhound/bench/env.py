@@ -139,9 +139,22 @@ def _last_line(text: str) -> str:
     return " | ".join(lines[-3:])[:400] if lines else "(no error text)"
 
 
+def signed_python_only() -> bool:
+    """PERFHOUND_SIGNED_PYTHON=1: build envs ONLY from Pythons installed on the machine (python.org).
+
+    Windows Smart App Control (seen 2026-11-30: WinError 4551 "An Application Control policy has blocked
+    this file") blocks unsigned executables. uv's downloaded Python builds and the venv launchers made from
+    them are unsigned; a venv made from a python.org install keeps a signed python.exe. So: install the
+    needed python.org versions (3.8 / 3.9 / 3.10 / 3.11) and set this variable. uv then never downloads
+    a Python. The exact patch pin may not be installed -> the same minor is used (logged in the env json).
+    """
+    return os.environ.get("PERFHOUND_SIGNED_PYTHON", "").strip() not in ("", "0", "false", "no")
+
+
 def default_envs_dir() -> Path:
     base = os.environ.get("PERFHOUND_CACHE_DIR")
-    return (Path(base) if base else Path.home() / ".perfhound") / "envs"
+    name = "envs-signed" if signed_python_only() else "envs"     # never reuse an env with an unsigned python
+    return (Path(base) if base else Path.home() / ".perfhound") / name
 
 
 @dataclass
@@ -166,7 +179,8 @@ class EnvManager:
             if d.exists():
                 shutil.rmtree(d, ignore_errors=True)
             self._log(f"creating env {d.name}: python {py}, {len(spec.requirements)} requirements as of {spec.exclude_newer}")
-            p = self._run([*uv, "venv", "--python", py, str(d)])
+            pref = ["--python-preference", "only-system"] if signed_python_only() else []
+            p = self._run([*uv, "venv", "--python", py, *pref, str(d)])
             if p.returncode != 0:
                 errors.append(f"venv python {py}: {p.stderr.strip()[-600:]}")
                 self._log(f"python {py} failed: {_last_line(p.stderr)}")

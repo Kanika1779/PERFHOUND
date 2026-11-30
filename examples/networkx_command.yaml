@@ -1,0 +1,15 @@
+# The networkx 3.2 -> 3.3 slowdown, described the way an outside user would: a shell command + a printed number.
+# Tests the "any repository" path (command benchmark, the GitHub Action path), not the script-workload path.
+#   python scripts/pipeline_report.py examples/networkx_command.yaml --out results/networkx_command_v2 --expected eec4012 --stat min
+name: networkx-dispatch-command
+repo: https://github.com/networkx/networkx
+language: python
+good: networkx-3.2
+bad: networkx-3.3
+direction: slower
+benchmark:
+  name: has_path_small_graph_command
+  # best of 10 timings of 2000 calls; printed, so Python start-up time is not part of the number
+  command: >-
+    python -c "import timeit, networkx as nx; G = nx.path_graph(3); t = min(timeit.repeat(lambda: [nx.has_path(G, 0, 2) for _ in range(2000)], number=1, repeat=10)); print('took', t)"
+  metric: {type: regex, pattern: "took ([0-9.eE+-]+)"}
