@@ -59,7 +59,8 @@ def main() -> int:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     cases = [RegressionCase.from_json(l) for l in Path(args.cases).read_text(encoding="utf-8").splitlines() if l.strip()]
-    cases = [c for c in cases if audit_workload(c.benchmark.workload if c.benchmark else None)[0] == "clean"]
+    cases = [c for c in cases if c.benchmark and (c.benchmark.framework == "command"      # e.g. asv_to_command.py
+                                                  or audit_workload(c.benchmark.workload)[0] == "clean")]
     if args.case:
         cases = [c for c in cases if args.case in c.case_id]
     probe_path = out / "probe.jsonl"
@@ -94,8 +95,11 @@ def main() -> int:
         try:
             repo = fetcher.fetch(case.repo)
             date = datetime.fromisoformat(run_git(repo, "show", "-s", "--format=%cI", case.bad).stdout.strip())
-            spec = infer_env(case, date)
-            python = envs.python_for(spec)
+            if case.benchmark.framework == "command":     # its own setup builds/installs into this interpreter
+                spec, python = None, sys.executable
+            else:
+                spec = infer_env(case, date)
+                python = envs.python_for(spec)
             if args.probe:
                 with BenchmarkRunner(case, repo, python, inner_repeat=args.repeat, timeout=args.timeout, warmup=0) as r:
                     s = r.run_once(case.bad)
@@ -109,7 +113,8 @@ def main() -> int:
                 if rec is None:
                     rec = {"case_id": case.case_id, "direction": case.direction, "commits": commits,
                            "culprit_index": commits.index(case.culprit),      # scoring only
-                           "env": {"python": spec.python, "requirements": list(spec.requirements), "as_of": spec.exclude_newer},
+                           "env": ({"python": spec.python, "requirements": list(spec.requirements), "as_of": spec.exclude_newer}
+                                   if spec else {"python": sys.version.split()[0], "setup": case.benchmark.setup}),
                            "repeat": args.repeat, "stat": "mean", "samples": {c: [] for c in commits},
                            "times": {c: [] for c in commits}, "wall": {c: [] for c in commits}, "complete": False}
                 rng = random.Random(f"{case.case_id}:{len(rec['samples'][commits[0]])}")
