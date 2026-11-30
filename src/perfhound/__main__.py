@@ -160,8 +160,10 @@ def cmd_localize(args) -> int:
     for case in cases:
         print(f"== {case.case_id}")
         report = localize_case(case, retriever=args.retriever, llm="none" if args.no_llm else "auto", model=args.model,
-                               dry_run=args.dry_run, runner_options={"inner_repeat": args.repeat},
-                               github=_github_provider(args.github_fields) if args.github else None)
+                               dry_run=args.dry_run, runner_options={"inner_repeat": args.repeat, "stat": args.stat},
+                               github=_github_provider(args.github_fields) if args.github else None,
+                               execution=not args.no_execution, strategy=args.strategy,
+                               score_all=not args.llm_shortlist_only)
         if args.report:
             write_report(report, args.report if len(cases) == 1 else f"{args.report}.{case.case_id.split(':')[-1]}.json")
         if case.culprit and report.get("culprit"):          # evaluation spec with a known answer
@@ -203,7 +205,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--retriever", choices=["auto", "hybrid", "bm25"], default="auto")
     s.add_argument("--model", help="Gemini model (default: perfhound.llm.client.DEFAULT_MODEL)")
     s.add_argument("--repeat", type=int, default=5, help="repetitions inside one process (script workloads)")
+    s.add_argument("--stat", choices=["mean", "median", "min"], default="mean",
+                   help="one process's repetitions -> one sample; 'min' is steadiest on a noisy laptop")
     s.add_argument("--report", help="write a JSON report here")
+    s.add_argument("--strategy", choices=["hybrid", "queue", "bisect"], default="hybrid",
+                   help="hybrid (default): check the top-5 LLM suspects against their parents, then bisection; "
+                        "queue: suspects in ranking order only; bisect: bisection only")
+    s.add_argument("--llm-shortlist-only", action="store_true",
+                   help="ablation: the LLM scores only the top 10-20 commits instead of every commit")
+    s.add_argument("--no-execution", action="store_true",
+                   help="ablation: do not trace which files the benchmark runs (no execution-aware prior)")
     s.add_argument("--github", action="store_true", help="add PR titles/descriptions to what RAG + LLM read")
     s.add_argument("--github-fields", choices=["title", "title+body"], default="title+body",
                    help="'title' is safer for evaluations (descriptions can be edited after the merge)")

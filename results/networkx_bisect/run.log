@@ -1,0 +1,52 @@
+== step 1: gateway
+[1/3] repository https://github.com/networkx/networkx
+[2/3] commits networkx-3.2 .. networkx-3.3  (GitHub networkx/networkx, GraphQL)
+[3/3] 208 commits, 195 with a PR (0 GitHub requests, 1.13 s) -> results\networkx_bisect\range.json
+
+== steps 2-8: perfhound localize
+GitHub: PR found for 195/208 commits (0 requests)
+208 candidate commits between networkx-3.2 and networkx-3.3
+execution: the benchmark runs code in 6 repository files; 28 of 208 commits change one of them
+retrieval: BM25 (dense model unavailable: dense retrieval needs fastembed:  pip install -e ".[embed]")
+LLM: gemini-3.5-flash-lite
+LLM: scoring all 208 commits in batches of 20
+  LLM batch 1/11: 20 commits scored
+  LLM batch 2/11: 20 commits scored
+  LLM batch 3/11: 20 commits scored
+  LLM batch 4/11: 20 commits scored
+  LLM batch 5/11: 20 commits scored
+  LLM batch 6/11: 20 commits scored
+  LLM batch 7/11: 20 commits scored
+  LLM batch 8/11: 20 commits scored
+  LLM batch 9/11: 20 commits scored
+  LLM batch 10/11: 20 commits scored
+  LLM batch 11/11: 8 commits scored
+
+most suspicious commits (prior):
+   17.4%  6e84e1e  ENH: Cache graphs objects when converting to a backend (#734
+          Adds graph caching for backend conversions which changes execution paths and data structures.
+   12.6%  dd6d68e  Changed return types of shortest path methods to improve con
+          Modifies return types of shortest path methods, but does not introduce execution overhead.
+    6.5%  5d2bd43  Compare graphs for generator functions when running tests wi
+          Adds backend generator comparison tests, unrelated to the path workload.
+    6.2%  28f3e9f  Avoid creating results with numpy scalars (re: NEP 51) (#728
+          Avoids creating results with numpy scalars, adding some item() conversions.
+    6.0%  eec4012  Transmogrify `_dispatchable` objects into functions (#7298)
+          Wraps _dispatchable objects into functions, which could add minor overhead to dispatched calls.
+
+calibration: good 0.004882 -> bad 0.005928 seconds (ratio 1.214, 5 runs each) - change confirmed
+
+bisection: probabilistic bisection + SPRT over the remaining commits
+  test 150 eec4012  -> bad  (2 runs)  top suspect now 23%
+  test  79 75c0345  -> good (2 runs)  top suspect now 20%
+  test 115 7fc4fa5  -> good (2 runs)  top suspect now 38%
+  test 149 8cffd1e  -> good (2 runs)  top suspect now 58%
+  test 150 eec4012  -> bad  (2 runs)  top suspect now 85%
+  test 150 eec4012  -> bad  (2 runs)  top suspect now 91%
+  test 149 8cffd1e  -> good (3 runs)  top suspect now 97%
+  check eec4012 against its parent (2 pairs, paired SPRT): ratio 1.321 (good->bad 1.273), LLR +3.93 - ACCEPT - jump confirmed
+
+CULPRIT: eec4012d14ec04467f13712b55ea03be53718136
+  Transmogrify `_dispatchable` objects into functions (#7298)
+  confidence 97.1%, 36 benchmark runs (10 for calibration), 7 tests
+  found by: bisection; verified: parent -> culprit ratio 1.321 (paired SPRT, 2 alternating pairs)

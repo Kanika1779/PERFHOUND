@@ -1,0 +1,42 @@
+== step 1: gateway
+[1/3] repository https://github.com/networkx/networkx
+[2/3] commits networkx-3.2 .. networkx-3.3
+[3/3] 208 commits, 0 with a PR (0 GitHub requests, 0.8 s) -> /tmp/nxcase/pipe2/range.json
+
+== steps 2-8: perfhound localize
+208 candidate commits between networkx-3.2 and networkx-3.3
+execution: the benchmark runs code in 6 repository files; 28 of 208 commits change one of them
+retrieval: BM25 (dense model unavailable: 403 Forbidden)
+LLM: off (--no-llm)
+
+most suspicious commits (prior):
+   16.1%  5d2bd43  Compare graphs for generator functions when running tests wi
+   10.8%  83030a6  Rename `_dispatch` to `_dispatchable` (#7193)
+    8.1%  5b9aec5  Add `mutates_input=` and `returns_graph=` to `_dispatchable`
+    6.5%  d68caf6  Ensure warnings related to changes in shortest_path returns 
+    5.4%  dd6d68e  Changed return types of shortest path methods to improve con
+
+calibration: good 0.004932 -> bad 0.006563 seconds (ratio 1.331, 5 runs each) - change confirmed
+
+queue: checking the top suspects of the ranking, parent vs suspect (paired SPRT)
+  suspect #1 5d2bd43 (prior 16.1%): 2 pairs, ratio 0.998 (good->bad 1.331), LLR -3.98 -> REJECT
+  suspect #2 83030a6 (prior 10.8%): 2 pairs, ratio 1.019 (good->bad 1.331), LLR -3.98 -> REJECT
+  suspect #3 5b9aec5 (prior 8.1%): 4 pairs, ratio 1.087 (good->bad 1.331), LLR -3.96 -> REJECT
+  suspect #4 d68caf6 (prior 6.5%): 2 pairs, ratio 1.019 (good->bad 1.331), LLR -3.98 -> REJECT
+  suspect #5 dd6d68e (prior 5.4%): 3 pairs, ratio 1.031 (good->bad 1.331), LLR -4.73 -> REJECT
+
+bisection: probabilistic bisection + SPRT over the remaining commits
+  test 156 26cbde3  -> bad  (2 runs)  top suspect now 11%
+  test  92 e755ea7  -> good (2 runs)  top suspect now 20%
+  test 146 0ed564b  -> good (2 runs)  top suspect now 27%
+  test 151 26ccbd7  -> bad  (4 runs)  top suspect now 56%
+  test 149 8cffd1e  -> good (2 runs)  top suspect now 75%
+  test 150 eec4012  -> bad  (4 runs)  top suspect now 90%
+  test 149 8cffd1e  -> good (5 runs)  top suspect now 95%
+  test 150 eec4012  -> bad  (7 runs)  top suspect now 98%
+  check eec4012 against its parent (3 pairs, paired SPRT): ratio 1.209 (good->bad 1.161), LLR +3.16 - ACCEPT - jump confirmed
+
+CULPRIT: eec4012d14ec04467f13712b55ea03be53718136
+  Transmogrify `_dispatchable` objects into functions (#7298)
+  confidence 97.8%, 78 benchmark runs (10 for calibration), 8 tests
+  found by: bisection; verified: parent -> culprit ratio 1.209 (paired SPRT, 3 alternating pairs)

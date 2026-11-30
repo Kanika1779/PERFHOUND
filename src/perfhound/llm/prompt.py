@@ -104,8 +104,23 @@ def describe_commit(alias: str, doc: CommitDocument, *, do_redact: bool, hide_me
     return "\n".join(out)
 
 
+MAX_EXECUTED = 60
+
+
+def describe_executed(executed: Sequence[str] | None) -> str:
+    if not executed:
+        return ""
+    files = sorted(executed)
+    shown = ", ".join(files[:MAX_EXECUTED]) + (f" (+{len(files) - MAX_EXECUTED} more)" if len(files) > MAX_EXECUTED else "")
+    return ("\nMeasured, not guessed: running the benchmark executes Python code in these repository files:\n"
+            + shown + "\nA commit that changes none of them is unlikely to be the cause; a commit that changes "
+            "code on this path is a candidate even if its message sounds unrelated (a refactor of shared helper "
+            "code can add cost to every call).\n")
+
+
 def build_prompt(case: RegressionCase, docs: Sequence[CommitDocument], *, do_redact: bool = True,
-                 hide_message: bool = False) -> tuple[str, dict[str, str]]:
+                 hide_message: bool = False, executed: Sequence[str] | None = None,
+                 batch_note: str | None = None) -> tuple[str, dict[str, str]]:
     """Return (prompt, alias -> sha). `case` must be case.for_localizer()."""
     ordered = sorted(docs, key=lambda d: d.position)          # chronological, never retrieval order
     aliases = {f"C{i}": d.sha for i, d in enumerate(ordered, start=1)}
@@ -114,9 +129,9 @@ def build_prompt(case: RegressionCase, docs: Sequence[CommitDocument], *, do_red
     prompt = f"""You are a performance engineer localizing which commit changed the performance of a {case.language} project ({project}).
 
 {describe_symptom(case)}
-
+{describe_executed(executed)}
 Below are {len(ordered)} candidate commits from the range between the good and the bad commit, oldest first.
-Exactly one commit in the full range caused the change, and it may not be among these candidates.
+Exactly one commit in the full range caused the change, and it may not be among these candidates.{(chr(10) + batch_note) if batch_note else ""}
 For EACH candidate give a score from 0 to 1: how likely it is that this commit caused the change,
 judged by whether it modifies code that the benchmark actually executes, in a way that plausibly
 changes its cost (algorithm, data structure, caching, vectorization, extra work, I/O, allocation).

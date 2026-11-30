@@ -1,0 +1,23 @@
+== yaml:sympy__sympy-27051
+20 candidate commits between 95a8175eb35ca7c8d84afadafb8df4bfb93fd1d2 and 52d8158b238c467a094147f2434756927208e579
+execution: the benchmark runs code in 28 repository files; 7 of 20 commits change one of them
+retrieval: BM25 (dense model unavailable: 403 Forbidden)
+LLM: off (--no-llm)
+
+most suspicious commits (prior):
+   27.9%  b937229  Merge pull request #27051 from aasim-maverick/improvement/pr
+   18.7%  d1cb1aa  Merge pull request #27035 from haru-44/prime_nextprime
+   14.1%  ab00fc0  Merge pull request #27060 from haru-44/prime_comment
+   11.4%  4991dc7  Merge pull request #26992 from anutosh491/cdir
+    9.6%  5815588  Merge pull request #27059 from smichr/muloo
+
+calibration: good 0.04558 -> bad 0.007707 seconds (ratio 0.169, 5 runs each) - change confirmed
+
+queue: checking the top suspects of the ranking, parent vs suspect (paired SPRT)
+  suspect #1 b937229 (prior 27.9%): 3 pairs, ratio 0.186 (good->bad 0.169), LLR +5.97 -> ACCEPT -> culprit
+
+CULPRIT: b937229a90d72f38cff07e8271ad132b155904d4
+  Merge pull request #27051 from aasim-maverick/improvement/prime-performance-tuning
+  confidence 99.3%, 16 benchmark runs (10 for calibration), 0 tests
+  found by: queue suspect #1; verified: parent -> culprit ratio 0.186 (paired SPRT, 3 alternating pairs)
+  (known culprit: MATCH)

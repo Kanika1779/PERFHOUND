@@ -1,0 +1,49 @@
+== step 1: gateway
+[1/3] repository https://github.com/networkx/networkx
+[2/3] commits networkx-3.2 .. networkx-3.3  (GitHub networkx/networkx, GraphQL)
+[3/3] 208 commits, 195 with a PR (0 GitHub requests, 2.42 s) -> results\networkx_pipeline\range.json
+
+== steps 2-8: perfhound localize
+GitHub: PR found for 195/208 commits (0 requests)
+208 candidate commits between networkx-3.2 and networkx-3.3
+execution: the benchmark runs code in 6 repository files; 28 of 208 commits change one of them
+retrieval: BM25 (dense model unavailable: dense retrieval needs fastembed:  pip install -e ".[embed]")
+LLM: gemini-3.5-flash-lite
+LLM: scoring all 208 commits in batches of 20
+  LLM batch 1/11: 20 commits scored
+  LLM batch 2/11: 20 commits scored
+  LLM batch 3/11: 20 commits scored
+  LLM batch 4/11: 20 commits scored
+  LLM batch 5/11: 20 commits scored
+  LLM batch 6/11: 20 commits scored
+  LLM batch 7/11: 20 commits scored
+  LLM batch 8/11: 20 commits scored
+  LLM batch 9/11: 20 commits scored
+  LLM batch 10/11: 20 commits scored
+  LLM batch 11/11: 8 commits scored
+
+most suspicious commits (prior):
+   17.4%  6e84e1e  ENH: Cache graphs objects when converting to a backend (#734
+          Adds graph caching for backend conversions which changes execution paths and data structures.
+   12.6%  dd6d68e  Changed return types of shortest path methods to improve con
+          Modifies return types of shortest path methods, but does not introduce execution overhead.
+    6.5%  5d2bd43  Compare graphs for generator functions when running tests wi
+          Adds backend generator comparison tests, unrelated to the path workload.
+    6.2%  28f3e9f  Avoid creating results with numpy scalars (re: NEP 51) (#728
+          Avoids creating results with numpy scalars, adding some item() conversions.
+    6.0%  eec4012  Transmogrify `_dispatchable` objects into functions (#7298)
+          Wraps _dispatchable objects into functions, which could add minor overhead to dispatched calls.
+
+calibration: good 0.004998 -> bad 0.005926 seconds (ratio 1.186, 8 runs each) - change confirmed
+
+queue: checking the top suspects of the ranking, parent vs suspect (paired SPRT)
+  suspect #1 6e84e1e (prior 17.4%): 3 pairs, ratio 1.005 (good->bad 1.186), LLR -3.20 -> REJECT
+  suspect #2 dd6d68e (prior 12.6%): 4 pairs, ratio 1.005 (good->bad 1.186), LLR -3.09 -> REJECT
+  suspect #3 5d2bd43 (prior 6.5%): 3 pairs, ratio 0.993 (good->bad 1.186), LLR -3.49 -> REJECT
+  suspect #4 28f3e9f (prior 6.2%): 3 pairs, ratio 0.985 (good->bad 1.186), LLR -3.49 -> REJECT
+  suspect #5 eec4012 (prior 6.0%): 4 pairs, ratio 1.216 (good->bad 1.186), LLR +4.66 -> ACCEPT -> culprit
+
+CULPRIT: eec4012d14ec04467f13712b55ea03be53718136
+  Transmogrify `_dispatchable` objects into functions (#7298)
+  confidence 92.3%, 50 benchmark runs (16 for calibration), 0 tests
+  found by: queue suspect #5; verified: parent -> culprit ratio 1.216 (paired SPRT, 4 alternating pairs)

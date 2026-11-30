@@ -1,0 +1,16 @@
+== yaml:pydata__xarray-9001
+20 candidate commits between 6d62719061f7b9cbed3ea01c4adf2ce89c4f015f and c4031cd67c6e56f398414c27aab306656d8af517
+execution: the benchmark runs code in 4 repository files; 2 of 20 commits change one of them
+retrieval: BM25 (dense model unavailable: 403 Forbidden)
+LLM: off (--no-llm)
+
+most suspicious commits (prior):
+   50.0%  50f8726  Simplify fast path (#9001)
+   38.9%  08e43b9  Switch all methods to `dim` (#8982)
+    1.5%  d7edbd7  Bump dependencies incl `pandas>=2` (#8968)
+    1.2%  214d941  Option to not auto-create index during expand_dims (#8960)
+    1.0%  748bb3a  avoid a couple of warnings in `polyfit` (#8939)
+
+calibration: good 1.415e-05 -> bad 1.302e-05 seconds (ratio 0.920, 20 runs each) - NO significant change
+
+No culprit: good and bad do not differ significantly on this machine.

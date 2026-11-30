@@ -302,6 +302,40 @@ class BenchmarkRunner:
             raise BenchmarkError(f"{commit[:10]}: metric must be a positive number, got {value}")
         return Sample(commit, value, [value], wall, "")
 
+    def trace_files(self, commit: str) -> set[str] | None:
+        """Repository files (relative, '/'-separated) whose Python code runs when the workload runs at `commit`.
+
+        One extra process under a profiler (script workloads only; None for command benchmarks or on failure).
+        Used to tell commits that change code the benchmark executes from commits that cannot affect it.
+        """
+        if self.framework != "script":
+            return None
+        tree = self._tree(commit)
+        root, module = self._import_root(tree)
+        out = Path(self._tmp.name) / "trace.json"
+        env = dict(os.environ)
+        env.pop("PYTHONHOME", None)
+        env.update({"PYTHONPATH": str(root), "PYTHONHASHSEED": "0", "PYTHONWARNINGS": "ignore",
+                    "PYTHONIOENCODING": "utf-8"})
+        # repeat 2: many workloads print statistics.stdev(runtimes), which needs two values
+        cmd = [self.python, str(HARNESS), "--workload", str(self.workload_path), "--repeat", "2",
+               "--trace-out", str(out)]
+        out.unlink(missing_ok=True)
+        try:
+            self._run_guarded(cmd, env, commit)      # exit code ignored: the trace is written before any failure
+            if not out.exists():
+                return None
+            files = json.loads(out.read_text(encoding="utf-8"))
+        except (BenchmarkError, ValueError, OSError):
+            return None
+        base = os.path.normcase(os.path.realpath(tree))
+        rel = set()
+        for f in files:
+            full = os.path.normcase(os.path.realpath(f))
+            if full.startswith(base + os.sep):
+                rel.add(os.path.relpath(full, base).replace(os.sep, "/"))
+        return rel
+
     def measure(self, commit: str, n: int) -> list[Sample]:
         return [self.run_once(commit) for _ in range(n)]
 

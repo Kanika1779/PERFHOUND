@@ -1,0 +1,28 @@
+== yaml:networkx-dispatch
+208 candidate commits between networkx-3.2 and networkx-3.3
+execution: the benchmark runs code in 6 repository files; 28 of 208 commits change one of them
+retrieval: BM25 (dense model unavailable: 403 Forbidden)
+LLM: off (--no-llm)
+
+most suspicious commits (prior):
+   16.1%  5d2bd43  Compare graphs for generator functions when running tests wi
+   10.8%  83030a6  Rename `_dispatch` to `_dispatchable` (#7193)
+    8.1%  5b9aec5  Add `mutates_input=` and `returns_graph=` to `_dispatchable`
+    6.5%  d68caf6  Ensure warnings related to changes in shortest_path returns 
+    5.4%  dd6d68e  Changed return types of shortest path methods to improve con
+
+calibration: good 0.004729 -> bad 0.006057 seconds (ratio 1.281, 5 runs each) - change confirmed
+  test 108 83030a6  -> good (2 runs)  top suspect now 16%
+  test 159 c339da9  -> bad  (2 runs)  top suspect now 30%
+  test 151 26ccbd7  -> bad  (3 runs)  top suspect now 23%
+  test 136 3c0f096  -> good (2 runs)  top suspect now 43%
+  test 146 0ed564b  -> good (2 runs)  top suspect now 53%
+  test 150 eec4012  -> bad  (2 runs)  top suspect now 75%
+  test 149 8cffd1e  -> good (2 runs)  top suspect now 89%
+  test 150 eec4012  -> bad  (2 runs)  top suspect now 95%
+  check eec4012 against its parent (9 pairs): ratio 1.185 (good->bad 1.304) - jump confirmed
+
+CULPRIT: eec4012d14ec04467f13712b55ea03be53718136
+  Transmogrify `_dispatchable` objects into functions (#7298)
+  confidence 95.0%, 53 benchmark runs (10 for calibration), 8 tests
+  verified: parent -> culprit ratio 1.185 measured directly (9 alternating pairs)

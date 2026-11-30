@@ -131,3 +131,52 @@ def test_retry_after_parses_gemini_429():
 def test_hide_message_ablation():
     prompt, _ = build_prompt(HIDDEN, [DOCS[1]], hide_message=True)
     assert "Speed up sum" not in prompt and "Message: (hidden)" in prompt and "pkg.core.sum" in prompt
+
+
+def test_execution_info_puts_executed_code_in_the_shortlist_and_the_prompt():
+    """networkx 3.3: the culprit shares no words with the benchmark (retrieval rank ~89 of 208), so a top-k
+    shortlist from retrieval alone never showed it to the LLM. Commits that change executed files go first."""
+    llm = FakeLLM({"candidates": []})
+    touching = {SHAS[4]}                                       # retrieval rank 6 (last)
+    prior = prioritize(HIDDEN, DOCS, RANKING, llm, top_k=2, touching=touching, executed=["pkg/m4.py"])
+    prompt = llm.prompts[0]
+    assert "pkg/m4.py" in prompt and "Measured, not guessed" in prompt
+    assert prompt.count("### C") == 2 and "Add tests" in prompt              # shortlisted despite rank 6
+    others = [p for s, p in prior.probs.items() if s != SHAS[4]]
+    assert prior.probs[SHAS[4]] > max(others)                                # down-weighting of the rest
+
+
+def test_no_execution_info_keeps_the_original_shortlist():
+    llm = FakeLLM({"candidates": []})
+    prioritize(HIDDEN, DOCS, RANKING, llm, top_k=2)
+    assert "Measured, not guessed" not in llm.prompts[0] and "Refactor parser" in llm.prompts[0]
+
+
+def test_score_all_asks_the_llm_about_every_commit_in_batches():
+    """Design: the LLM gives a suspicion score to EACH commit (not a top-k shortlist)."""
+    class Echo(FakeLLM):
+        def complete_json(self, prompt, schema=None):
+            self.calls += 1
+            self.prompts.append(prompt)
+            ids = [line[4:].strip() for line in prompt.splitlines() if line.startswith("### C")]
+            return {"candidates": [{"id": i, "score": 0.5, "reason": "seen"} for i in ids]}
+
+    llm = Echo()
+    prior = prioritize(HIDDEN, DOCS, RANKING, llm, score_all=True, batch_size=4)
+    assert llm.calls == 2                                       # 6 commits, 4 per batch
+    assert set(prior.llm_scores) == {d.sha for d in DOCS}      # every commit got a score
+    assert "batch 1 of 2" in llm.prompts[0] and "batch 2 of 2" in llm.prompts[1]
+
+
+def test_a_failed_batch_does_not_make_its_commits_innocent():
+    class HalfBroken(FakeLLM):
+        def complete_json(self, prompt, schema=None):
+            self.calls += 1
+            if self.calls == 2:
+                raise LLMError("quota")
+            ids = [line[4:].strip() for line in prompt.splitlines() if line.startswith("### C")]
+            return {"candidates": [{"id": i, "score": 0.2, "reason": ""} for i in ids]}
+
+    prior = prioritize(HIDDEN, DOCS, RANKING, HalfBroken(), score_all=True, batch_size=3)
+    assert prior.llm_ok and "batch 2" in prior.error
+    assert min(prior.probs.values()) > 0.01                  # unscored commits get the mean score, not ~0

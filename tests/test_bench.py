@@ -215,3 +215,31 @@ def test_default_stat_mean_sees_cold_cost_that_median_hides(slow_fast_repo, tmp_
     assert s.times[0] > 0.02 and max(s.times[1:]) < 0.005      # cold first, then cache hits
     assert s.value == pytest.approx(sum(s.times) / 5)          # default statistic = mean
     assert __import__("statistics").median(s.times) < 0.005    # what the old median recorded
+
+
+TRACE_WORKLOAD = '''
+import timeit
+from slowpkg.core import work
+from slowpkg import setup_only
+
+def setup():
+    setup_only.build()          # runs in setup: NOT part of what is timed
+
+def workload():
+    work()
+
+timeit.repeat(workload, number=1, repeat=3, setup=setup)
+'''
+
+
+def test_trace_files_reports_the_code_the_timed_statement_runs(slow_fast_repo, tmp_path):
+    repo, slow, fast = slow_fast_repo
+    (repo / "slowpkg" / "setup_only.py").write_text("def build():\n    return [1, 2, 3]\n")
+    (repo / "slowpkg" / "unused.py").write_text("def never():\n    return 0\n")
+    run_git(repo, "add", "-A")
+    run_git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "helpers")
+    head = run_git(repo, "rev-parse", "HEAD").stdout.strip()
+    case = make_case(repo, slow, head, workload=TRACE_WORKLOAD)
+    with BenchmarkRunner(case, repo, sys.executable, worktree_dir=tmp_path / "wt") as r:
+        files = r.trace_files(head)
+    assert files == {"slowpkg/core.py"}          # not setup_only.py (setup), not unused.py, not the stdlib

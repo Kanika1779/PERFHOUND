@@ -95,3 +95,118 @@ def test_bad_arguments():
         localize(w, w.commits, [1.0] * 5)
     with pytest.raises(ValueError):
         localize(w, w.commits, update="maybe")
+
+
+# -- robustness on a laptop: noise close to the effect, drift (networkx on Windows: confident and WRONG) -----
+
+from perfhound.search.scheduler import _posterior, confirm_boundary
+
+
+class DriftWindow:
+    """n commits, small change (18 %), 12 % noise and a slow random-walk drift of the whole machine."""
+
+    def __init__(self, n, culprit, ratio=1.18, sigma=0.12, drift=0.01, seed=0):
+        self.commits = [f"c{i}" for i in range(n + 1)]
+        self.k, self.ratio, self.sigma, self.drift = culprit, ratio, sigma, drift
+        self.rng = random.Random(seed)
+        self.level = 0.0
+        self.runs = 0
+
+    def draw(self, c):
+        self.runs += 1
+        self.level += self.rng.gauss(0, self.drift)
+        base = 0.005 * (self.ratio if int(c[1:]) >= self.k else 1.0)
+        return base * math.exp(self.rng.gauss(0, self.sigma) + self.level)
+
+
+def _laptop(trials=40, n=60, **kw):
+    right = wrong = 0
+    for t in range(trials):
+        k = random.Random(700 + t).randint(1, n)
+        w = DriftWindow(n, k, seed=t)
+        r = localize(w, w.commits, **kw)
+        right += r.index == k and r.stopped == "confident"
+        wrong += r.index != k and r.stopped == "confident" and r.culprit is not None
+    return right / trials, wrong / trials
+
+
+def test_noise_and_drift_old_method_is_confidently_wrong_new_one_is_not():
+    """Measured (40 windows, 60 commits, 12 % noise + drift, 18 % change): the old fixed-error search names a
+    WRONG culprit 'confidently' in 30 % of runs (55 % right). Learned error rate + fresh good/bad levels +
+    paired-SPRT parent check: 0 % wrong, 52 % right - the difference becomes "uncertain", never a wrong answer."""
+    old_right, old_wrong = _laptop(error=0.05, confirm=False, anchor=False, strategy="bisect")
+    new_right, new_wrong = _laptop(strategy="bisect")
+    assert old_wrong >= 0.12
+    assert new_wrong <= 0.06 and new_wrong < old_wrong / 3
+    assert new_right >= old_right - 0.1
+
+
+def test_contradictory_verdicts_flatten_the_posterior():
+    """8 verdicts; the best commit fits 6 of them, the others 4. With e fixed at 5 % that already reads as
+    'certain'; with the error rate learned, 2 misfits out of 8 mean the tests are unreliable -> not certain."""
+    n = 10
+    flat = [math.log(1 / n)] * n
+    agree = [6 if j == 3 else 4 for j in range(n)]
+    disagree = [8 - a for a in agree]
+    fixed = max(_posterior(flat, agree, disagree, [(0.05, 1.0)]))
+    errors = [(0.02, 0.3), (0.05, 0.3), (0.1, 0.2), (0.2, 0.1), (0.3, 0.06), (0.4, 0.04)]
+    learned = max(_posterior(flat, agree, disagree, errors))
+    assert fixed > 0.95 and learned < 0.95 and learned < fixed
+    consistent = max(_posterior(flat, [8 if j == 3 else 4 for j in range(n)], [0 if j == 3 else 4 for j in range(n)], errors))
+    assert consistent > 0.99                    # clean evidence is still decisive
+
+
+def test_parent_check_accepts_a_real_jump_and_rejects_a_flat_pair():
+    w = DriftWindow(10, 5, ratio=1.2, sigma=0.08, drift=0.0, seed=1)
+    assert confirm_boundary(w, "c4", "c5", math.log(1.2)).confirmed
+    assert not confirm_boundary(w, "c5", "c6", math.log(1.2)).confirmed
+    w2 = DriftWindow(10, 5, ratio=1 / 1.2, sigma=0.08, drift=0.0, seed=2)            # speed-ups too
+    assert confirm_boundary(w2, "c4", "c5", math.log(1 / 1.2)).confirmed
+
+
+# -- the suspicion QUEUE (hybrid strategy): top suspects checked parent vs suspect, then bisection -----------
+
+from perfhound.search.scheduler import pair_sprt
+
+
+def test_pair_sprt_accepts_the_culprit_and_rejects_a_flat_pair():
+    w = DriftWindow(10, 5, ratio=1.3, sigma=0.08, drift=0.0, seed=3)
+    acc = pair_sprt(w, "c4", "c5", math.log(1.3), 0.08)
+    rej = pair_sprt(w, "c6", "c7", math.log(1.3), 0.08)
+    assert acc.confirmed and acc.llr >= math.log(0.95 / 0.01) and not acc.forced
+    assert not rej.confirmed and rej.llr <= math.log(0.05 / 0.99)
+    assert 2 <= acc.pairs <= 12 and 2 <= rej.pairs <= 12
+
+
+def test_hybrid_accepts_a_right_top_suspect_from_the_queue():
+    hits = queue_only = 0
+    for t in range(30):
+        k = random.Random(t).randint(1, N)
+        w = Window(k, ratio=0.6, seed=t)
+        r = localize(w, w.commits, prior_on(k))
+        hits += r.index == k
+        queue_only += r.strategy_used == "queue" and r.tests == 0
+    assert hits == 30 and queue_only >= 28            # found by suspect #1, no bisection needed
+
+
+def test_hybrid_falls_back_to_bisection_when_the_ranking_is_wrong():
+    hits = 0
+    for t in range(30):
+        k = random.Random(t).randint(1, N)
+        wrong = N + 1 - k if N + 1 - k != k else (k % N) + 1
+        w = Window(k, ratio=0.6, seed=t)
+        r = localize(w, w.commits, prior_on(wrong))
+        hits += r.index == k
+        assert r.queue_checks <= 5
+        assert r.strategy_used in ("queue+bisect", "queue")
+    assert hits >= 28
+
+
+def test_queue_only_walks_the_ranking_and_bisect_only_skips_it():
+    k = 7
+    w = Window(k, ratio=0.6, seed=1)
+    r = localize(w, w.commits, prior_on(k), strategy="bisect")
+    assert r.queue_checks == 0 and r.index == k
+    w = Window(k, ratio=0.6, seed=1)
+    r = localize(w, w.commits, prior_on(k), strategy="queue")
+    assert r.strategy_used == "queue" and r.index == k and r.tests == 0

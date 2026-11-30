@@ -21,15 +21,62 @@ import timeit
 MARK = "@@PERFHOUND@@"
 
 
+def _trace(original, a, kw):
+    """Run the timed statement once (repeat=1, number=1) and return every source file a Python function
+    was called from while it ran. Not timed: the profiler hook makes calls slow."""
+    a = list(a)
+    kw = dict(kw)
+    if len(a) >= 4:
+        a[3] = 1
+    else:
+        kw["repeat"] = 1
+    if len(a) >= 5:
+        a[4] = 1
+    else:
+        kw["number"] = 1
+    files = set()
+
+    def hook(frame, event, arg):
+        if event == "call":
+            files.add(frame.f_code.co_filename)
+
+    stmt = a[0] if a else kw.get("stmt")
+    if callable(stmt):
+        # only the TIMED statement: code that runs in setup() cannot change the measured time
+
+        def traced_stmt():
+            sys.setprofile(hook)
+            try:
+                return stmt()
+            finally:
+                sys.setprofile(None)
+
+        if a:
+            a[0] = traced_stmt
+        else:
+            kw["stmt"] = traced_stmt
+        original(*a, **kw)
+        return files
+    sys.setprofile(hook)                 # statement given as a string: setup is traced too (a superset)
+    try:
+        original(*a, **kw)
+    finally:
+        sys.setprofile(None)
+    return files
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workload", required=True)
     ap.add_argument("--repeat", type=int, default=5)
     ap.add_argument("--expect-module", default=None)
     ap.add_argument("--expect-root", default=None)
+    ap.add_argument("--trace-out", default=None,
+                    help="also run the workload ONCE more under a profiler and write the source files it executed")
     args = ap.parse_args()
 
     captured = []
+    traced = set()
     original = timeit.repeat
 
     def patched(*a, **kw):
@@ -39,6 +86,11 @@ def main():
         else:
             kw["repeat"] = args.repeat
         number = kw.get("number", a[4] if len(a) >= 5 else 1000000)
+        if args.trace_out and not traced:
+            # trace FIRST, on cold caches: after the timed runs, memoized code (sympy @cacheit) no longer runs
+            traced.update(_trace(original, a, kw))
+            with open(args.trace_out, "w", encoding="utf-8") as fh:     # now: later workload code may fail
+                json.dump(sorted(traced), fh)
         times = original(*a, **kw)
         captured.append({"number": number, "times": list(times)})
         return times
