@@ -239,7 +239,7 @@ class BenchmarkRunner:
         return Sample(commit, STATS[self.stat](per_call), per_call, wall, data.get("python", ""))
 
     def _run_guarded(self, cmd, env: dict, commit: str, *, shell: bool = False, cwd: Path | None = None,
-                     timeout: float | None = None) -> tuple[int, str, str]:
+                     timeout: float | None = None, limit_memory: bool = True) -> tuple[int, str, str]:
         """Run one sample with a TIME and a MEMORY limit (process tree killed when exceeded).
 
         Why memory: some symbolic workloads (sympy-26057 charpoly of a 10x10 symbol matrix,
@@ -258,7 +258,7 @@ class BenchmarkRunner:
                 time.sleep(0.05 if time.monotonic() - start < 2 else 0.25)
                 if time.monotonic() - start > limit:
                     killed = f"timed out after {limit:.0f} s"
-                elif self.max_memory_mb and _tree_rss_mb(proc.pid) > self.max_memory_mb:
+                elif limit_memory and self.max_memory_mb and _tree_rss_mb(proc.pid) > self.max_memory_mb:
                     killed = f"used more than {self.max_memory_mb} MB of memory (workload blows up at this commit)"
                 if killed:
                     _kill_tree(proc)
@@ -284,7 +284,10 @@ class BenchmarkRunner:
         env = self._command_env(tree)
         if b.setup and commit not in self._setup_done:
             t0 = time.perf_counter()
-            code, out, err = self._run_guarded(b.setup, env, commit, shell=True, cwd=tree, timeout=max(self.timeout, 3600))
+            # no memory limit for setup: a parallel C/C++ build (pandas: many compilers at once) legitimately needs
+            # more than the benchmark limit; the limit is there to stop a runaway WORKLOAD, not a build
+            code, out, err = self._run_guarded(b.setup, env, commit, shell=True, cwd=tree, timeout=max(self.timeout, 3600),
+                                               limit_memory=False)
             if code != 0:
                 raise BenchmarkError(f"{commit[:10]}: setup failed (exit {code}): {b.setup}\n{(err or out).strip()[-1500:]}")
             self.seconds["warmup"] += time.perf_counter() - t0

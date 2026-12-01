@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import shutil
 import subprocess
@@ -68,10 +69,11 @@ def extract_tree(repo: Path, rev: str, path: str, dest: Path) -> None:
 
 def setup_command(uv: str, python: str, src: Path, build: Path) -> str:
     q = shlex.quote
+    jobs = max(2, (os.cpu_count() or 4) // 2)       # half the cores: a full pandas build at -j12 can fill WSL's RAM
     return (f'T="$PWD" && rm -rf "$T/.ph_build" && mkdir -p {q(str(src))} && '
             f'rsync -r --checksum --delete --exclude .ph_build ./ {q(str(src))}/ && cd {q(str(src))} && '
             f'CC="${{CC:-ccache gcc}}" CXX="${{CXX:-ccache g++}}" {q(uv)} pip install -q --python {q(python)} '
-            f'--no-build-isolation --no-deps -C build-dir={q(str(build))} --target "$T/.ph_build" .')
+            f'--no-build-isolation --no-deps -C build-dir={q(str(build))} -C compile-args=-j{jobs} --target "$T/.ph_build" .')
 
 
 def bench_command(python: str, bench_dir: Path, name: str, params: str) -> str:
