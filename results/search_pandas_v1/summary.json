@@ -1,0 +1,91 @@
+{
+  "cases": 6,
+  "repeats": 50,
+  "stat": "mean",
+  "table": [
+    {
+      "method": "bisect1",
+      "cases": 6,
+      "accuracy": 0.9933333333333333,
+      "false_loc": 0.006666666666666667,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 14.483333333333333,
+      "median_runs": 14.0,
+      "mean_tests": 4.33,
+      "reuse_pct": 0.0
+    },
+    {
+      "method": "bisect5",
+      "cases": 6,
+      "accuracy": 0.9966666666666667,
+      "false_loc": 0.0033333333333333335,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 31.836666666666666,
+      "median_runs": 30.0,
+      "mean_tests": 4.336666666666667,
+      "reuse_pct": 0.0
+    },
+    {
+      "method": "pba_uniform",
+      "cases": 6,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 35.653333333333336,
+      "median_runs": 35.0,
+      "mean_tests": 6.846666666666667,
+      "reuse_pct": 4.216529543754675
+    },
+    {
+      "method": "pba_retrieval",
+      "cases": 6,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 30.55666666666667,
+      "median_runs": 29.0,
+      "mean_tests": 5.193333333333333,
+      "reuse_pct": 2.6726300861786845
+    },
+    {
+      "method": "pba_llm",
+      "cases": 6,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 27.003333333333334,
+      "median_runs": 29.0,
+      "mean_tests": 4.026666666666666,
+      "reuse_pct": 2.1478829774101964
+    },
+    {
+      "method": "hybrid_2026_10",
+      "cases": 6,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 21.346666666666668,
+      "median_runs": 16.0,
+      "mean_tests": 0.6666666666666666,
+      "reuse_pct": 0.5933791380387258
+    },
+    {
+      "method": "perfhound",
+      "cases": 6,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 19.526666666666667,
+      "median_runs": 16.0,
+      "mean_tests": 0,
+      "reuse_pct": 0.5462615227039945
+    }
+  ]
+}

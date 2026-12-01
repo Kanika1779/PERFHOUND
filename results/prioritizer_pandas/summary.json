@@ -1,0 +1,52 @@
+{
+  "cases": 11,
+  "model": "gemini-3.5-flash-lite",
+  "retriever": "hybrid",
+  "top_k": 10,
+  "w": 0.7,
+  "eps": 0.05,
+  "redact": true,
+  "hide_message": false,
+  "llm_failures": 0,
+  "llm+retr_vs_retrieval_bits": {
+    "better": 7,
+    "worse": 4,
+    "same": 0
+  },
+  "cache_hits": 11,
+  "api_calls": 11,
+  "prompt_tokens": 68045,
+  "output_tokens": 5109,
+  "table": [
+    {
+      "method": "uniform",
+      "recall@1": null,
+      "mrr": null,
+      "mean_bits": 4.321928094887363
+    },
+    {
+      "method": "retrieval",
+      "recall@1": 0.36363636363636365,
+      "recall@3": 0.5454545454545454,
+      "recall@5": 0.6363636363636364,
+      "mrr": 0.47916666666666663,
+      "mean_bits": 3.697048178709829
+    },
+    {
+      "method": "llm+retr",
+      "recall@1": 0.36363636363636365,
+      "recall@3": 0.5454545454545454,
+      "recall@5": 0.6363636363636364,
+      "mrr": 0.5049242424242424,
+      "mean_bits": 3.2995922295792446
+    },
+    {
+      "method": "llm only",
+      "recall@1": 0.36363636363636365,
+      "recall@3": 0.6363636363636364,
+      "recall@5": 0.6363636363636364,
+      "mrr": 0.4853535353535353,
+      "mean_bits": 3.4584915834952885
+    }
+  ]
+}
