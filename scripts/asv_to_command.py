@@ -12,6 +12,7 @@ Per case:
     commit; most pandas commits change only .py files, so most builds take seconds, not minutes;
   * command: PYTHONPATH=<worktree>/.ph_build python scripts/asv_bench.py ... -> prints `took <s>`.
 Linux / WSL only (rsync, a C compiler, ccache optional). Paths are absolute: run it where you will record.
+Each case gets its own environment with the packages of its bad commit's date (see case_env).
 The culprit stays in the case for SCORING only (measure_windows hides it from every strategy).
 """
 
@@ -67,6 +68,33 @@ def extract_tree(repo: Path, rev: str, path: str, dest: Path) -> None:
         raise SystemExit(f"no files under {path} at {rev[:10]}")
 
 
+BUILD_TOOLS = ["meson-python", "meson", "ninja", "cython", "numpy", "versioneer", "python-dateutil", "tzdata"]
+# pandas' asv.conf.json "matrix": the CI benchmarked with these installed (some change pandas' speed, e.g. numexpr)
+ASV_EXTRAS = ["matplotlib", "sqlalchemy", "scipy", "numba", "numexpr", "pyarrow", "openpyxl", "xlsxwriter", "xlrd",
+              "odfpy", "jinja2"]
+
+
+def case_env(uv: str, envs: Path, key: str, as_of: str, python_version: str) -> Path:
+    """A venv per case with every package AS IT EXISTED at the bad commit (uv --exclude-newer).
+
+    Why: built with today's numpy 2.5 / Cython 3.3, pandas commits from 2025 compile but SEGFAULT in date_range
+    (seen 1 Dec: pandas-asv-55, -86, -108); with numpy 2.3.5 / Cython 3.2.3 (as of 2025-12-22) -86 runs fine.
+    The asv-runner CI also measured each commit with the packages of its own time.
+    """
+    d = envs / key
+    py = d / "bin" / "python"
+    if (d / "perfhound-env-ok").exists():
+        return py
+    shutil.rmtree(d, ignore_errors=True)
+    subprocess.run([uv, "venv", "-q", "-p", python_version, str(d)], check=True)
+    base = [uv, "pip", "install", "-q", "--python", str(py), "--exclude-newer", as_of]
+    if subprocess.run([*base, *BUILD_TOOLS, *ASV_EXTRAS]).returncode != 0:
+        print(f"  [{key}] the asv extras do not resolve as of {as_of}: build tools only", flush=True)
+        subprocess.run([*base, *BUILD_TOOLS], check=True)
+    (d / "perfhound-env-ok").write_text(as_of + "\n", encoding="utf-8")
+    return py
+
+
 def setup_command(uv: str, python: str, src: Path, build: Path) -> str:
     q = shlex.quote
     jobs = max(2, (os.cpu_count() or 4) // 2)       # half the cores: a full pandas build at -j12 can fill WSL's RAM
@@ -97,11 +125,12 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--ids", nargs="*", default=DEFAULT_IDS, help="case id prefixes (default: 11 small regressions)")
     ap.add_argument("--work", default=str(Path.home() / ".perfhound" / "asv-build"),
-                    help="fixed source + build folders shared by all commits (incremental builds)")
+                    help="source folder shared by all commits; a build folder and an environment per case")
+    ap.add_argument("--python", default="3.12", help="Python version of the per-case environments")
     args = ap.parse_args()
     if shutil.which("rsync") is None:
         raise SystemExit("rsync not found: sudo apt install -y rsync")
-    uv, python = _uv(), sys.executable
+    uv = _uv()
     work = Path(args.work).resolve()
     fetcher = RepoFetcher()
     out_lines, done = [], []
@@ -120,10 +149,17 @@ def main() -> int:
         if not (bench_dir / "benchmarks" / "__init__.py").is_file():
             extract_tree(repo, c["bad"], "asv_bench/benchmarks", bench_dir / "benchmarks")
         project = c.get("metadata", {}).get("upstream_repo", c["repo"]).rstrip("/").split("/")[-1]
+        when = subprocess.run(["git", "-C", str(repo), "show", "-s", "--format=%cs", c["bad"]],
+                              capture_output=True, text=True, check=True).stdout.strip()
+        as_of = f"{when}T23:59:59Z"
+        key = c["bad"][:10]
+        print(f"  env for {short} (packages as of {when})", flush=True)
+        python = str(case_env(uv, work / "envs", key, as_of, args.python))
+        c.setdefault("metadata", {})["env"] = {"python": args.python, "as_of": as_of, "extras": ASV_EXTRAS}
         c["benchmark"] = {
             "name": b["name"], "framework": "command", "workload": None, "params": {"asv_params": b["params"].get("asv_params", "")},
             "unit": "seconds", "higher_is_better": False,
-            "setup": setup_command(uv, python, work / f"{project}-src", work / f"{project}-build"),
+            "setup": setup_command(uv, python, work / f"{project}-src", work / f"{project}-build-{key}"),
             "command": bench_command(python, bench_dir, b["name"], b["params"].get("asv_params", "")),
             "metric": {"type": "regex", "pattern": r"took ([0-9.eE+-]+)"},
         }
