@@ -49,6 +49,8 @@ def main() -> int:
     ap.add_argument("--min-interval", type=float, default=4.5, help="seconds between API calls (free tier RPM)")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--llm-db", help="LLM answer cache (SQLite). A fresh path forces new API calls - use one per "
+                    "repeat for the repeatability study (default: ~/.perfhound/llm.db)")
     ap.add_argument("--dump-priors", help="write every case's full priors (candidate order) to this JSONL, for Step 7")
     args = ap.parse_args()
 
@@ -80,7 +82,7 @@ def main() -> int:
         print(f"\n[{len(prompt)} chars, roughly {len(prompt) // 4} tokens]")
         return 0
 
-    llm = CachedLLM(GeminiClient(args.model, min_interval=args.min_interval))
+    llm = CachedLLM(GeminiClient(args.model, min_interval=args.min_interval), db_path=args.llm_db)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     names = ("retrieval", "llm+retr", "llm only")

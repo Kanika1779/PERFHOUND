@@ -1,0 +1,12 @@
+case_id,n,llm_ok,retrieval_rank,culprit_llm_score,retrieval:rank,retrieval:bits,llm+retr:rank,llm+retr:bits,llm only:rank,llm only:bits
+asv-runner:pandas-asv-23__n20_k02,20,True,9,0.0,9,4.702,9,5.329,10,5.189
+asv-runner:pandas-asv-46__n20_k16,20,True,1,0.9,1,2.458,1,1.0,1,1.0
+asv-runner:pandas-asv-55__n20_k05,20,True,5,0.0,5,4.003,6,4.173,7,4.244
+asv-runner:pandas-asv-65__n20_k20,20,True,4,0.2,4,3.75,2,2.148,1,1.784
+asv-runner:pandas-asv-70__n20_k11,20,True,1,1.0,1,2.458,1,1.0,1,1.0
+asv-runner:pandas-asv-73__n20_k04,20,True,18,,18,5.546,18,6.935,18,8.637
+asv-runner:pandas-asv-84__n20_k02,20,True,1,1.0,1,2.458,1,1.0,1,1.0
+asv-runner:pandas-asv-86__n20_k01,20,True,5,0.0,5,4.003,5,4.773,10,4.468
+asv-runner:pandas-asv-108__n20_k18,20,True,15,,15,5.325,15,6.759,12,8.644
+asv-runner:pandas-asv-139__n20_k15,20,True,16,,16,5.404,16,6.822,14,8.644
+asv-runner:pandas-asv-141__n20_k03,20,True,3,0.3,3,3.438,1,1.776,1,1.405
