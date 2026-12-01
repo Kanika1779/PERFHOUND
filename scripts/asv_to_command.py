@@ -70,10 +70,19 @@ def extract_tree(repo: Path, rev: str, path: str, dest: Path) -> None:
 def setup_command(uv: str, python: str, src: Path, build: Path) -> str:
     q = shlex.quote
     jobs = max(2, (os.cpu_count() or 4) // 2)       # half the cores: a full pandas build at -j12 can fill WSL's RAM
+    # Incremental builds are only safe while the C/Cython INTERFACES stay the same: ninja does not always rebuild a
+    # .pyx whose cimported .pxd changed, and a stale extension then segfaults (seen 1 Dec: pandas-asv-86 / -108 after
+    # building a commit months apart). So: fingerprint every .pxd/.pxi/.h/.hpp/meson.build; if it differs from the
+    # last build's, the build folder is wiped and the commit is built from scratch (ccache still helps).
+    hdr = f'{q(str(build))}.interfaces'
     return (f'T="$PWD" && rm -rf "$T/.ph_build" && mkdir -p {q(str(src))} && '
             f'rsync -r --checksum --delete --exclude .ph_build ./ {q(str(src))}/ && cd {q(str(src))} && '
+            f'H=$(find . -path ./.git -prune -o -type f \\( -name "*.pxd" -o -name "*.pxi" -o -name "*.h" -o -name "*.hpp" '
+            f'-o -name meson.build -o -name meson.options \\) -print0 | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-40) && '
+            f'if [ "$(cat {hdr} 2>/dev/null)" != "$H" ]; then rm -rf {q(str(build))}; echo "interfaces changed: full build"; fi && '
             f'CC="${{CC:-ccache gcc}}" CXX="${{CXX:-ccache g++}}" {q(uv)} pip install -q --python {q(python)} '
-            f'--no-build-isolation --no-deps -C build-dir={q(str(build))} -C compile-args=-j{jobs} --target "$T/.ph_build" .')
+            f'--no-build-isolation --no-deps -C build-dir={q(str(build))} -C compile-args=-j{jobs} --target "$T/.ph_build" . && '
+            f'echo "$H" > {hdr}')
 
 
 def bench_command(python: str, bench_dir: Path, name: str, params: str) -> str:
