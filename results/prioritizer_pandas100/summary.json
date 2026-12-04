@@ -1,0 +1,52 @@
+{
+  "cases": 4,
+  "model": "gemini-3.5-flash-lite",
+  "retriever": "bm25",
+  "top_k": 10,
+  "w": 0.7,
+  "eps": 0.05,
+  "redact": true,
+  "hide_message": false,
+  "llm_failures": 0,
+  "llm+retr_vs_retrieval_bits": {
+    "better": 2,
+    "worse": 2,
+    "same": 0
+  },
+  "cache_hits": 5,
+  "api_calls": 3,
+  "prompt_tokens": 23447,
+  "output_tokens": 1433,
+  "table": [
+    {
+      "method": "uniform",
+      "recall@1": null,
+      "mrr": null,
+      "mean_bits": 6.643856189774724
+    },
+    {
+      "method": "retrieval",
+      "recall@1": 0.5,
+      "recall@3": 0.75,
+      "recall@5": 0.75,
+      "mrr": 0.6325757575757576,
+      "mean_bits": 4.279877883501641
+    },
+    {
+      "method": "llm+retr",
+      "recall@1": 0.5,
+      "recall@3": 0.75,
+      "recall@5": 0.75,
+      "mrr": 0.6325757575757576,
+      "mean_bits": 3.937751512062961
+    },
+    {
+      "method": "llm only",
+      "recall@1": 0.25,
+      "recall@3": 0.5,
+      "recall@5": 0.75,
+      "mrr": 0.4305555555555556,
+      "mean_bits": 4.043752771355557
+    }
+  ]
+}
