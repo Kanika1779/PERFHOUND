@@ -1,0 +1,78 @@
+# Second machine for the paper: record the 14 clear SWE-fficiency windows on GitHub-hosted runners.
+# Run it from the Actions tab -> "record-swe" -> "Run workflow". Nothing runs on push.
+# Each case is recorded twice (session 1 and 2) on separate runners: an independent re-recording on different
+# hardware. Results: the "swe-recordings" artifact (download from the run page), then
+#   results/windows_gh/session1/*.json, results/windows_gh/session2/*.json, runner_*.txt (hardware of each job).
+name: record-swe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        session: [1, 2]
+        case:
+          - "swefficiency-real:dask__dask-10922__real_n20_k02"
+          - "swefficiency-real:dask__dask-6491__real_n20_k05"
+          - "swefficiency-real:dask__dask-7023__real_n20_k05"
+          - "swefficiency-real:sympy__sympy-15909__real_n20_k18"
+          - "swefficiency-real:sympy__sympy-17916__real_n20_k03"
+          - "swefficiency-real:sympy__sympy-18591__real_n20_k01"
+          - "swefficiency-real:sympy__sympy-21006__real_n20_k11"
+          - "swefficiency-real:sympy__sympy-21169__real_n20_k03"
+          - "swefficiency-real:sympy__sympy-21954__real_n20_k05"
+          - "swefficiency-real:sympy__sympy-24485__real_n20_k03"
+          - "swefficiency-real:sympy__sympy-25452__real_n20_k17"
+          - "swefficiency-real:sympy__sympy-25591__real_n20_k16"
+          - "swefficiency-real:sympy__sympy-26367__real_n20_k10"
+          - "swefficiency-real:sympy__sympy-27051__real_n20_k18"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip uv
+          python -m pip install -e .
+      - name: Record
+        env:
+          CASE: ${{ matrix.case }}
+          SESSION: ${{ matrix.session }}
+        run: |
+          OUT="results/windows_gh/session${SESSION}"
+          mkdir -p "$OUT"
+          SAFE=$(echo "$CASE" | tr -c 'A-Za-z0-9._-' '_')
+          { echo "case=$CASE session=$SESSION"; date -u; nproc; lscpu | grep -E 'Model name|^CPU\(s\)|MHz'; free -m; } \
+            > "$OUT/runner_${SAFE}.txt"
+          python scripts/measure_windows.py data/cases_swe_clear14.jsonl --case "$CASE" --out "$OUT" --timeout 900
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rec-${{ matrix.session }}-${{ strategy.job-index }}
+          path: results/windows_gh/
+          if-no-files-found: error
+
+  collect:
+    needs: record
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: rec-*
+          path: results/windows_gh/
+          merge-multiple: true
+      - run: find results/windows_gh -type f | sort
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swe-recordings
+          path: results/windows_gh/
