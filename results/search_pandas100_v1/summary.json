@@ -1,0 +1,91 @@
+{
+  "cases": 5,
+  "repeats": 50,
+  "stat": "mean",
+  "table": [
+    {
+      "method": "bisect1",
+      "cases": 5,
+      "accuracy": 0.996,
+      "false_loc": 0.004,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 16.8,
+      "median_runs": 17.0,
+      "mean_tests": 6.8,
+      "reuse_pct": 0.0
+    },
+    {
+      "method": "bisect5",
+      "cases": 5,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 44,
+      "median_runs": 45.0,
+      "mean_tests": 6.8,
+      "reuse_pct": 0.0
+    },
+    {
+      "method": "pba_uniform",
+      "cases": 5,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 43.328,
+      "median_runs": 44.0,
+      "mean_tests": 9.624,
+      "reuse_pct": 4.883677991137371
+    },
+    {
+      "method": "pba_retrieval",
+      "cases": 5,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 37.028,
+      "median_runs": 32.0,
+      "mean_tests": 7.6,
+      "reuse_pct": 1.4043426596089446
+    },
+    {
+      "method": "pba_llm",
+      "cases": 5,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 36.464,
+      "median_runs": 32.0,
+      "mean_tests": 7.4,
+      "reuse_pct": 0.4168494953927161
+    },
+    {
+      "method": "hybrid_2026_10",
+      "cases": 5,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 35.548,
+      "median_runs": 20.0,
+      "mean_tests": 3.8,
+      "reuse_pct": 1.1927534601102734
+    },
+    {
+      "method": "perfhound",
+      "cases": 5,
+      "accuracy": 1,
+      "false_loc": 0,
+      "unresolved": 0,
+      "no_change": 0,
+      "mean_runs": 27.384,
+      "median_runs": 20.0,
+      "mean_tests": 1.2,
+      "reuse_pct": 0.0
+    }
+  ]
+}

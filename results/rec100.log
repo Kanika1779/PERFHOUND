@@ -1,0 +1,56 @@
+limits per process: 900 s, 3110 MB memory
+6 clean cases selected
+[1/6] asv-runner:pandas-asv-46__n100_k66
+  round 1/6 done (3389 s)
+  round 2/6 done (150 s)
+  round 3/6 done (116 s)
+  round 4/6 done (117 s)
+  round 5/6 done (118 s)
+  round 6/6 done (120 s)
+  endpoints: 20 samples each
+  culprit 0.38 ms -> 0.48 ms
+[2/6] asv-runner:pandas-asv-84__n100_k27
+  round 1/6 done (3127 s)
+  round 2/6 done (121 s)
+  round 3/6 done (107 s)
+  round 4/6 done (107 s)
+  round 5/6 done (104 s)
+  round 6/6 done (103 s)
+  endpoints: 20 samples each
+  culprit 1.48 ms -> 1.96 ms
+[3/6] asv-runner:pandas-asv-86__n100_k62
+  round 1/6 done (2621 s)
+  round 2/6 done (194 s)
+  round 3/6 done (182 s)
+  round 4/6 done (186 s)
+  round 5/6 done (184 s)
+  round 6/6 done (179 s)
+  endpoints: 20 samples each
+  culprit 0.02 ms -> 0.02 ms
+[4/6] asv-runner:pandas-asv-141__n100_k71
+  round 1/6 done (1702 s)
+  round 2/6 done (127 s)
+  round 3/6 done (113 s)
+  round 4/6 done (113 s)
+  round 5/6 done (114 s)
+  round 6/6 done (112 s)
+  endpoints: 20 samples each
+  culprit 3.36 ms -> 4.51 ms
+[5/6] asv-runner:pandas-asv-55__n100_k65
+  round 1/6 done (2081 s)
+  round 2/6 done (123 s)
+  round 3/6 done (111 s)
+  round 4/6 done (110 s)
+  round 5/6 done (110 s)
+  round 6/6 done (109 s)
+  endpoints: 20 samples each
+  culprit 0.00 ms -> 0.00 ms
+[6/6] asv-runner:pandas-asv-70__n100_k40
+  round 1/6 done (1534 s)
+  round 2/6 done (145 s)
+  round 3/6 done (136 s)
+  round 4/6 done (134 s)
+  round 5/6 done (133 s)
+  round 6/6 done (133 s)
+  endpoints: 20 samples each
+  culprit 0.02 ms -> 0.03 ms
