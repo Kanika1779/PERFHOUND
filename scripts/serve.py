@@ -62,7 +62,7 @@ def run_job(job: dict) -> None:
         env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUNBUFFERED": "1",
                "INPUT_WORKSPACE": str(repo_dir), "INPUT_OUTPUT_DIR": str(out), "INPUT_GOOD": req["good"],
                "INPUT_BAD": req["bad"], "INPUT_BENCHMARK": req["benchmark"], "INPUT_METRIC_REGEX": req.get("metric_regex", ""),
-               "INPUT_STRATEGY": "hybrid", "INPUT_STAT": "min", "GITHUB_OUTPUT": str(out / "outputs.txt")}
+               "INPUT_STRATEGY": "hybrid", "INPUT_STAT": "min", "INPUT_RETRIEVER": "bm25", "GITHUB_OUTPUT": str(out / "outputs.txt")}
         env.pop("GEMINI_API_KEY", None)          # retrieval prior only, as the evaluation recommends
         out.mkdir(parents=True, exist_ok=True)
         _log(job, "$ perfhound (scripts/action_run.py) on this computer")
@@ -91,6 +91,11 @@ def run_job(job: dict) -> None:
     finally:
         job["phase"] = "finished"
         job["ended"] = time.time()
+        try:   # the full log next to the job's results, for debugging
+            out.mkdir(parents=True, exist_ok=True)
+            (out / "engine.log").write_text("\n".join(job["log"]) + "\n", encoding="utf-8")
+        except OSError:
+            pass
 
 
 class Handler(BaseHTTPRequestHandler):

@@ -42,6 +42,8 @@ def main() -> int:
     ap.add_argument("--case", help="case name, if the yaml has several")
     ap.add_argument("--expected", help="known culprit (sha prefix) - only to score the result at the end")
     ap.add_argument("--no-llm", action="store_true")
+    ap.add_argument("--retriever", choices=["auto", "hybrid", "bm25"], default="auto",
+                    help="bm25 avoids the optional dense model (large memory on long ranges)")
     ap.add_argument("--github", action="store_true", help="PRs + linked issues (needs GitHub access)")
     ap.add_argument("--github-fields", choices=["title", "title+body"], default="title")
     ap.add_argument("--repeat", type=int, default=5, help="repetitions inside one benchmark process")
@@ -74,7 +76,7 @@ def main() -> int:
     if args.github:
         from perfhound.__main__ import _github_provider
         github = _github_provider(args.github_fields)
-    rep = localize_case(case, llm="none" if args.no_llm else "auto", github=github, log=log,
+    rep = localize_case(case, retriever=args.retriever, llm="none" if args.no_llm else "auto", github=github, log=log,
                         runner_options={"inner_repeat": args.repeat, "stat": args.stat}, strategy=args.strategy)
     total = time.perf_counter() - t0
     (out / "report.json").write_text(json.dumps(rep, indent=2), encoding="utf-8")

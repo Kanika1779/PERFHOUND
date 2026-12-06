@@ -79,7 +79,7 @@ def main() -> int:
 
     cmd = [sys.executable, str(HERE / "pipeline_report.py"), str(spec_path), "--out", str(out),
            "--strategy", _in("STRATEGY") or "hybrid", "--stat", _in("STAT") or "min",
-           "--repeat", _in("REPEAT") or "5"]
+           "--repeat", _in("REPEAT") or "5", "--retriever", _in("RETRIEVER") or "bm25"]
     llm = bool(os.environ.get("GEMINI_API_KEY"))
     if not llm:
         cmd.append("--no-llm")
