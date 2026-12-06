@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Perfhound — find the slow commit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a precise working instrument, calm and exact.
+   IDEA: an oscilloscope trace along the commit history: each commit a tick, suspicion its height.
+   PICTURE: the commit track itself, bars for suspicion, the culprit lit after verification.
+   COLOUR and TYPE: aluminium ground, black ink, one orange pointer; Geist + Geist Mono.
+   LAYOUT: form band, then the track, then the commit table; verification panel beside the form. */
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--panel:light-dark(#fff,#1d1f22);--ink:light-dark(#111,#eceef1);--mute:light-dark(#5b6068,#9aa0a8);--line:light-dark(#d3d5d9,#2c2f34);--acc:#ff4f00;--ok:light-dark(#127a3a,#4fd17f);--bad:light-dark(#b3261e,#ff8a80)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,3.5vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1,h2{line-height:1.08;margin:0;text-wrap:balance;font-weight:600}
+code,.mono{font-family:"Geist Mono",ui-monospace,monospace}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header.band{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:end;justify-content:space-between;padding-bottom:8px}
+header h1{font-size:clamp(32px,5vw,48px)}
+header h1 span{color:var(--acc)}
+header p{margin:6px 0 0;color:var(--mute);max-width:62ch}
+.how{display:flex;gap:18px;flex-wrap:wrap;color:var(--mute);font-size:14px}
+.how b{color:var(--ink);font-weight:500}
+</style>
+<header class="band">
+  <div>
+    <h1>Perf<span>hound</span></h1>
+    <p>Paste a GitHub repository and the versions before and after a slowdown. See every commit in between with its pull request, ranked by suspicion, then verify: the benchmark runs on GitHub's machines and statistics name the commit that made it slow.</p>
+  </div>
+  <div class="how"><span><b>1</b> Commits</span><span><b>2</b> Ranking</span><span><b>3</b> Verify by measurement</span></div>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:20px}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px}
+.card h2{font-size:20px;margin-bottom:14px}
+label{display:block;font-size:13px;color:var(--mute);margin:12px 0 5px}
+input,textarea{width:100%;font:16px "Geist Mono",monospace;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:10px 12px}
+textarea{min-height:76px;resize:vertical;font-size:14px}
+input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+button{font:500 15px Geist,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button.acc{background:var(--acc);color:#fff;border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.msg{margin-top:12px;font-size:14px}
+.msg.err{color:var(--bad)}
+details summary{cursor:pointer;color:var(--mute);font-size:14px;margin-top:14px}
+</style>
+<section class="band" style="padding-top:12px">
+  <div class="grid">
+    <form class="card" id="f" autocomplete="off">
+      <h2>The slowdown</h2>
+      <label for="repo">Repository (owner/name or GitHub link)</label>
+      <input id="repo" placeholder="networkx/networkx">
+      <div class="row2">
+        <div><label for="good">Last fast version</label><input id="good" placeholder="networkx-3.2"></div>
+        <div><label for="bad">First slow version</label><input id="bad" placeholder="networkx-3.3"></div>
+      </div>
+      <label for="bench">Benchmark command (what got slow)</label>
+      <textarea id="bench" placeholder="python -c &quot;import mylib; mylib.slow_function()&quot;"></textarea>
+      <details><summary>Advanced</summary>
+        <label for="rx">Number printed by the benchmark (regex; empty = wall time)</label>
+        <input id="rx" placeholder="took ([0-9.eE+-]+)">
+        <label for="tok">GitHub token (needed for Verify; raises the list limit)</label>
+        <input id="tok" type="password" placeholder="github_pat_…">
+        <div class="note">Kept only in this tab's memory, never stored or sent anywhere except api.github.com.</div>
+      </details>
+      <div class="btns">
+        <button class="pri" type="submit" id="go">Show commits</button>
+        <button type="button" id="ex">Load the networkx example</button>
+      </div>
+      <div class="msg" id="fmsg" role="status"></div>
+    </form>
+
+    <style>
+    .steps{list-style:none;margin:0;padding:0}
+    .steps li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:15px}
+    .steps li:last-child{border:0}
+    .dot{width:12px;height:12px;border-radius:50%;margin-top:6px;border:2px solid var(--line)}
+    .done .dot{background:var(--ok);border-color:var(--ok)}
+    .run .dot{border-color:var(--acc);animation:p 1s infinite alternate}
+    .fail .dot{background:var(--bad);border-color:var(--bad)}
+    @keyframes p{to{background:var(--acc)}}
+    .result{margin-top:16px;padding:16px;border-radius:12px;background:var(--bg);display:none}
+    .result.on{display:block}
+    .big{font:600 clamp(26px,4vw,34px)/1.1 "Geist Mono",monospace;color:var(--acc)}
+    .kv{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:8px;font-size:14px;color:var(--mute)}
+    .kv b{color:var(--ink);font-weight:500}
+    </style>
+    <div class="card" id="vcard">
+      <h2>Verify by measurement</h2>
+      <p class="note" style="margin-top:0">Runs Perfhound's GitHub Action on a fresh GitHub machine: it benchmarks the commits it needs, tests each verdict statistically (SPRT), checks the answer against its parent, and says "uncertain" rather than guess.</p>
+      <ol class="steps" id="steps">
+        <li data-k="send"><span class="dot"></span><span>Start the run on GitHub</span></li>
+        <li data-k="queue"><span class="dot"></span><span>Wait for a GitHub machine</span></li>
+        <li data-k="bench"><span class="dot"></span><span>Benchmark and test commits</span></li>
+        <li data-k="read"><span class="dot"></span><span>Read the verdict</span></li>
+      </ol>
+      <div class="btns"><button class="acc" type="button" id="ver" disabled>Verify</button></div>
+      <div class="msg" id="vmsg" role="status"></div>
+      <div class="result" id="res"></div>
+    </div>
+  </div>
+</section>
+
+<style>
+.track{position:relative;height:150px;margin-top:6px}
+.bars{position:absolute;inset:0 0 22px 0;display:flex;align-items:flex-end;gap:clamp(0px,.15vw,2px);border-bottom:1px solid var(--ink)}
+.bars i{flex:1 1 0;min-width:1px;background:var(--mute);opacity:.45;border-radius:2px 2px 0 0;min-height:2px;cursor:pointer}
+.bars i.top{background:var(--ink);opacity:.85}
+.bars i.hit{background:var(--acc);opacity:1}
+.ends{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.sum{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline}
+.sum h2{font-size:24px}
+.sum span{color:var(--mute);font-size:14px}
+</style>
+<section class="band" id="tracksec" hidden>
+  <div class="sum"><h2 id="title"></h2><span id="meta"></span></div>
+  <div class="track" aria-hidden="true"><div class="bars" id="bars"></div><div class="ends"><span id="e0"></span><span>bar height = suspicion</span><span id="e1"></span></div></div>
+</section>
+
+<style>
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:500;background:var(--bg)}
+td.n{text-align:right;white-space:nowrap}
+tr.c{cursor:pointer}tr.c:hover td{background:var(--bg)}
+tr.hit td{background:color-mix(in srgb,var(--acc) 14%,transparent)}
+.sha{font-family:"Geist Mono",monospace;font-size:14px}
+.pr{display:inline-block;font:500 12px "Geist Mono",monospace;padding:2px 7px;border-radius:999px;border:1px solid var(--line)}
+.meter{display:inline-block;width:64px;height:6px;border-radius:3px;background:var(--line);vertical-align:middle;margin-right:6px}
+.meter b{display:block;height:100%;border-radius:3px;background:var(--ink)}
+tr.det td{background:var(--bg);font-size:14px}
+.files{margin:0;padding-left:18px;font-family:"Geist Mono",monospace;font-size:13px}
+.tools{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px;align-items:center}
+.tools input{max-width:320px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<section class="band" id="listsec" hidden style="padding-top:0">
+  <div class="tools"><input id="q" placeholder="Filter commits…" aria-label="Filter commits"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--mute)"><input type="checkbox" id="byrank" checked style="width:auto"> sort by suspicion</label></div>
+  <table class="stack"><thead><tr><th>#</th><th>Suspicion</th><th>Commit</th><th>Change</th><th>Pull request</th><th>Author</th><th>Date</th></tr></thead><tbody id="rows"></tbody></table>
+  <p class="note">Suspicion here is a quick word match (BM25) between the benchmark command and each commit message, for browsing only. Perfhound's own ranking also reads changed files, changed functions and which code the benchmark executes, and Verify then decides by measurement: a culprit whose message shares no words with the benchmark is still found. Click a commit to see its changed files.</p>
+</section>
+
+<footer class="band note" style="padding-top:0">Perfhound · Kanika Bhardwaj, UPES · <a href="https://github.com/Kanika1779/PERFHOUND">source on GitHub</a></footer>
+
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<script>
+{
+const ACTION_REPO = "Kanika1779/PERFHOUND", WORKFLOW = "perfhound.yml";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let commits = [], state = {repo:"", good:"", bad:""}, culprit = "";
+
+async function gh(path, opts = {}) {
+  const h = {Accept: "application/vnd.github+json"};
+  const t = $("tok").value.trim();
+  if (t) h.Authorization = "Bearer " + t;
+  const r = await fetch("https://api.github.com" + path, {...opts, headers: {...h, ...(opts.headers || {})}});
+  if (r.status === 204) return null;
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const left = r.headers.get("x-ratelimit-remaining");
+    throw new Error(left === "0" ? "GitHub's limit for requests without a token is used up; add a token under Advanced." : (body.message || ("GitHub answered " + r.status)));
+  }
+  return body;
+}
+
+function parseRepo(v) {
+  v = v.trim().replace(/\.git$/, "").replace(/\/+$/, "");
+  const m = v.match(/github\.com\/([^/]+\/[^/]+)/);
+  return m ? m[1] : v;
+}
+
+const STOP = new Set("python import as from for in lambda the a of to and print def range number repeat min max took true false none c timeit".split(" "));
+const toks = s => (s.toLowerCase().match(/[a-z_][a-z0-9_]{1,}/g) || []).flatMap(w => [w, ...w.split("_").filter(x => x.length > 2)]).filter(w => !STOP.has(w));
+function bm25(query, docs) {
+  const q = [...new Set(toks(query))], D = docs.map(toks), N = D.length || 1;
+  const avg = D.reduce((a, d) => a + d.length, 0) / N || 1;
+  const df = {}; D.forEach(d => new Set(d).forEach(w => df[w] = (df[w] || 0) + 1));
+  return D.map(d => {
+    const tf = {}; d.forEach(w => tf[w] = (tf[w] || 0) + 1);
+    return q.reduce((s, w) => {
+      if (!tf[w]) return s;
+      const idf = Math.log(1 + (N - df[w] + .5) / (df[w] + .5));
+      return s + idf * tf[w] * 2.2 / (tf[w] + 1.2 * (.25 + .75 * d.length / avg));
+    }, 0);
+  });
+}
+
+function render() {
+  const f = $("q").value.toLowerCase();
+  let list = commits.map((c, i) => ({...c, i}));
+  if ($("byrank").checked) list.sort((a, b) => b.score - a.score || a.i - b.i);
+  if (f) list = list.filter(c => (c.subject + c.author + c.sha + (c.pr || "")).toLowerCase().includes(f));
+  const top = Math.max(1e-9, ...commits.map(c => c.score));
+  $("rows").innerHTML = list.map(c => `<tr class="c${c.sha === culprit ? " hit" : ""}" data-sha="${esc(c.sha)}">
+    <td class="n">${c.i + 1}</td>
+    <td class="n"><span class="meter"><b style="width:${Math.round(100 * c.score / top)}%"></b></span>${c.rank}</td>
+    <td><a class="sha" href="https://github.com/${esc(state.repo)}/commit/${esc(c.sha)}" target="_blank" rel="noopener">${esc(c.sha.slice(0, 8))}</a></td>
+    <td>${esc(c.subject)}${c.sha === culprit ? ' <b style="color:var(--acc)">← culprit</b>' : ""}</td>
+    <td>${c.pr ? `<a class="pr" href="https://github.com/${esc(state.repo)}/pull/${esc(c.pr)}" target="_blank" rel="noopener">#${esc(c.pr)}</a>` : ""}</td>
+    <td>${esc(c.author)}</td><td class="n">${esc(c.date)}</td></tr>`).join("") || `<tr><td colspan="7">No commits match.</td></tr>`;
+  $("bars").innerHTML = commits.map((c, i) => `<i title="${esc(c.sha.slice(0, 8) + " " + c.subject)}" data-sha="${esc(c.sha)}" class="${c.sha === culprit ? "hit" : c.rank <= 5 ? "top" : ""}" style="height:${4 + 96 * c.score / top}%"></i>`).join("");
+}
+
+async function load(e) {
+  e && e.preventDefault();
+  const repo = parseRepo($("repo").value), good = $("good").value.trim(), bad = $("bad").value.trim();
+  const msg = $("fmsg"); msg.className = "msg"; culprit = ""; $("res").className = "result";
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !good || !bad) { msg.className = "msg err"; msg.textContent = "Give a repository (owner/name) and both versions."; return; }
+  msg.textContent = "Reading the history between the two versions…"; $("go").disabled = true;
+  try {
+    const cmp = await gh(`/repos/${repo}/compare/${encodeURIComponent(good)}...${encodeURIComponent(bad)}`);
+    state = {repo, good, bad};
+    commits = (cmp.commits || []).map(c => {
+      const m = c.commit.message, subject = m.split("\n")[0];
+      const pr = (subject.match(/\(#(\d+)\)\s*$/) || m.match(/Merge pull request #(\d+)/) || [])[1] || "";
+      return {sha: c.sha, subject, msg: m, pr, author: c.commit.author?.name || c.author?.login || "", date: (c.commit.author?.date || "").slice(0, 10)};
+    });
+    const sc = bm25($("bench").value + " " + $("bench").value, commits.map(c => c.msg));
+    commits.forEach((c, i) => c.score = sc[i]);
+    [...commits].sort((a, b) => b.score - a.score).forEach((c, r) => c.rank = r + 1);
+    $("title").textContent = `${commits.length} commits between ${good} and ${bad}`;
+    $("meta").textContent = `${repo} · ${commits.filter(c => c.pr).length} with a pull request` + (cmp.total_commits > commits.length ? ` · showing the first ${commits.length} of ${cmp.total_commits}` : "");
+    $("e0").textContent = good; $("e1").textContent = bad;
+    $("tracksec").hidden = $("listsec").hidden = false;
+    msg.textContent = ""; render(); $("ver").disabled = false;
+    $("tracksec").scrollIntoView({behavior: "smooth", block: "start"});
+  } catch (err) { msg.className = "msg err"; msg.textContent = err.message; }
+  $("go").disabled = false;
+}
+
+async function details(sha, tr) {
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains("det")) { next.remove(); return; }
+  const d = document.createElement("tr"); d.className = "det"; d.innerHTML = `<td colspan="7">Loading files…</td>`; tr.after(d);
+  try {
+    const c = await gh(`/repos/${state.repo}/commits/${sha}`);
+    d.firstChild.innerHTML = `<pre style="white-space:pre-wrap;margin:0 0 8px">${esc(c.commit.message)}</pre><ul class="files">${(c.files || []).slice(0, 40).map(f => `<li>${esc(f.filename)} <span style="color:var(--ok)">+${f.additions}</span> <span style="color:var(--bad)">−${f.deletions}</span></li>`).join("")}</ul>`;
+  } catch (err) { d.firstChild.textContent = err.message; }
+}
+
+function step(k, cls) { const li = document.querySelector(`#steps li[data-k="${k}"]`); li.className = cls; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function verify() {
+  const vm = $("vmsg"); vm.className = "msg"; $("res").className = "result";
+  ["send", "queue", "bench", "read"].forEach(k => step(k, ""));
+  if (!$("tok").value.trim()) { vm.className = "msg err"; vm.textContent = "Verify starts a run on GitHub, which needs a token: open Advanced and paste one with Actions read and write access to " + ACTION_REPO + "."; return; }
+  if (!$("bench").value.trim()) { vm.className = "msg err"; vm.textContent = "Give the benchmark command that shows the slowdown."; return; }
+  $("ver").disabled = true; step("send", "run");
+  const t0 = Date.now() - 5000;
+  try {
+    await gh(`/repos/${ACTION_REPO}/actions/workflows/${WORKFLOW}/dispatches`, {method: "POST", body: JSON.stringify({ref: "main",
+      inputs: {repository: state.repo, good: state.good, bad: state.bad, benchmark: $("bench").value.trim(), "metric-regex": $("rx").value.trim(), expected: ""}})});
+    step("send", "done"); step("queue", "run"); vm.textContent = "Run requested. GitHub usually assigns a machine within a minute.";
+    let run = null;
+    for (let i = 0; i < 40 && !run; i++) {
+      await sleep(4000);
+      const rs = await gh(`/repos/${ACTION_REPO}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=5`);
+      run = (rs.workflow_runs || []).find(r => Date.parse(r.created_at) >= t0) || null;
+    }
+    if (!run) throw new Error("The run did not appear on GitHub; check the Actions tab of " + ACTION_REPO + ".");
+    const link = `<a href="${esc(run.html_url)}" target="_blank" rel="noopener">open the run on GitHub</a>`;
+    vm.innerHTML = "Run #" + esc(run.run_number) + " started · " + link;
+    const start = Date.now();
+    while (true) {
+      run = await gh(`/repos/${ACTION_REPO}/actions/runs/${run.id}`);
+      if (run.status === "in_progress") { step("queue", "done"); step("bench", "run"); }
+      const mins = Math.floor((Date.now() - start) / 60000), secs = Math.floor((Date.now() - start) / 1000) % 60;
+      vm.innerHTML = `Run #${esc(run.run_number)} · ${esc(run.status.replace("_", " "))} · ${mins}:${String(secs).padStart(2, "0")} · ${link}`;
+      if (run.status === "completed") break;
+      await sleep(6000);
+    }
+    step("queue", "done"); step("bench", "done"); step("read", "run");
+    const jobs = await gh(`/repos/${ACTION_REPO}/actions/runs/${run.id}/jobs`);
+    const job = (jobs.jobs || [])[0];
+    const ann = job ? await gh(`/repos/${ACTION_REPO}/check-runs/${job.check_run_url.split("/").pop()}/annotations`) : [];
+    const line = (ann || []).find(a => a.title === "perfhound-result");
+    const human = (ann || []).find(a => /Perfhound: culprit/.test(a.message || ""));
+    if (!line) { step("read", "fail"); throw new Error(run.conclusion === "success" ? "The run finished but reported no result line." : "The run failed (" + run.conclusion + "); " + "see the log on GitHub."); }
+    const kv = Object.fromEntries(line.message.trim().split(/\s+/).map(p => p.split("=")));
+    step("read", "done");
+    culprit = kv.culprit || "";
+    const c = commits.find(x => x.sha === culprit);
+    $("res").innerHTML = culprit
+      ? `<div class="note" style="margin:0">Culprit</div><div class="big">${esc(culprit.slice(0, 10))}</div>
+         <div style="margin-top:6px">${esc(c ? c.subject : (human?.message || "").replace(/^Perfhound: culprit \S+ — /, ""))}</div>
+         <div class="kv"><span>confidence <b>${esc((100 * +kv.confidence).toFixed(1))} %</b></span><span>benchmark runs <b>${esc(kv.runs)}</b></span>${c ? `<span>ranked <b>#${c.rank}</b> of ${commits.length}</span>` : ""}${c?.pr ? `<span>PR <b>#${esc(c.pr)}</b></span>` : ""}</div>`
+      : `<div class="big" style="color:var(--ink)">No confident culprit</div><div class="kv"><span>outcome <b>${esc(kv.stopped)}</b></span><span>benchmark runs <b>${esc(kv.runs)}</b></span></div><p class="note">Perfhound reports this instead of guessing: the change was not clear on GitHub's machine.</p>`;
+    $("res").className = "result on"; render();
+  } catch (err) { vm.className = "msg err"; vm.textContent = err.message; document.querySelectorAll("#steps li.run").forEach(li => li.className = "fail"); }
+  $("ver").disabled = false;
+}
+
+$("f").addEventListener("submit", load);
+$("ex").addEventListener("click", () => {
+  $("repo").value = "networkx/networkx"; $("good").value = "networkx-3.2"; $("bad").value = "networkx-3.3";
+  $("bench").value = `python -c "import timeit, networkx as nx; G = nx.path_graph(3); t = min(timeit.repeat(lambda: [nx.has_path(G, 0, 2) for _ in range(2000)], number=1, repeat=10)); print('took', t)"`;
+  $("rx").value = "took ([0-9.eE+-]+)"; load();
+});
+$("q").addEventListener("input", render);
+$("byrank").addEventListener("change", render);
+$("ver").addEventListener("click", verify);
+$("rows").addEventListener("click", e => { if (e.target.closest("a")) return; const tr = e.target.closest("tr.c"); if (tr) details(tr.dataset.sha, tr); });
+$("bars").addEventListener("click", e => { const s = e.target.dataset.sha; if (!s) return; const tr = document.querySelector(`tr.c[data-sha="${s}"]`); if (tr) { tr.scrollIntoView({behavior: "smooth", block: "center"}); details(s, tr); } });
+}
+</script>
+</body>
+</html>

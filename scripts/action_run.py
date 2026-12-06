@@ -106,8 +106,13 @@ def main() -> int:
     _set_output("runs", rep.get("runs", ""))
     _set_output("report", str(report_path))
     if rep.get("stopped") == "confident" and culprit:
+        # one machine-readable line first (read by the website, docs/index.html), then the human one
+        print(f"::notice title=perfhound-result::culprit={culprit} confidence={rep.get('confidence', '')} "
+              f"runs={rep.get('runs', '')} stopped={rep.get('stopped', '')}")
         print(f"::notice::Perfhound: culprit {culprit[:10]} — {rep.get('culprit_subject', '')}")
     else:
+        print(f"::notice title=perfhound-result::culprit= confidence={rep.get('confidence', '')} "
+              f"runs={rep.get('runs', '')} stopped={rep.get('stopped', '')}")
         print(f"::warning::Perfhound: no confident culprit (stopped: {rep.get('stopped')})")
     return 0
 
