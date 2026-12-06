@@ -1,0 +1,8 @@
+case=swefficiency-real:sympy__sympy-21169__real_n20_k03 session=1
+Sat Dec  5 22:11:49 UTC 2026
+4
+CPU(s):                                  4
+Model name:                              Intel(R) Xeon(R) 6975P-C
+               total        used        free      shared  buff/cache   available
+Mem:           15700         878       14123          44        1019       14822
+Swap:              0           0           0

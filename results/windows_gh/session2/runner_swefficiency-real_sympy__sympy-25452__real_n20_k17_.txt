@@ -1,0 +1,8 @@
+case=swefficiency-real:sympy__sympy-25452__real_n20_k17 session=2
+Sat Dec  5 22:17:31 UTC 2026
+4
+CPU(s):                                  4
+Model name:                              AMD EPYC 9V74 80-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:           15983        1074       14199          43        1037       14908
+Swap:           3071           0        3071

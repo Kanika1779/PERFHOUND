@@ -1,0 +1,11 @@
+case=swefficiency-real:dask__dask-10922__real_n20_k02 session=1
+Sat Dec  5 22:11:41 UTC 2026
+4
+CPU(s):                                  4
+Model name:                              INTEL(R) XEON(R) PLATINUM 8573C
+CPU(s) scaling MHz:                      145%
+CPU max MHz:                             2300.0000
+CPU min MHz:                             800.0000
+               total        used        free      shared  buff/cache   available
+Mem:           15982         973       14312          43        1023       15008
+Swap:           3071           0        3071

@@ -1,0 +1,8 @@
+case=swefficiency-real:dask__dask-7023__real_n20_k05 session=1
+Sat Dec  5 22:11:41 UTC 2026
+4
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:           15983        1006       14266          44        1039       14976
+Swap:           3071           0        3071

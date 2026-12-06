@@ -1,0 +1,8 @@
+case=swefficiency-real:sympy__sympy-26367__real_n20_k10 session=1
+Sat Dec  5 22:13:28 UTC 2026
+4
+CPU(s):                                  4
+Model name:                              AMD EPYC 7763 64-Core Processor
+               total        used        free      shared  buff/cache   available
+Mem:           15983         944       14326          44        1041       15038
+Swap:           3071           0        3071

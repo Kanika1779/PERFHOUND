@@ -1,0 +1,534 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cite}
+
+\newcommand{\PH}{\textsc{Perfhound}}
+\newcommand{\pending}[1]{\textcolor{red}{[#1]}}
+
+\begin{document}
+
+\title{When Does Noise-Aware Bisection Pay Off?\\
+Localizing Performance Regressions with Sequential Tests and Ranked Suspects}
+
+\author{\IEEEauthorblockN{Kanika Bhardwaj, Saksham Pundir, Tulip Sharma, Charvie Ganjoo, Sonam Saluja}
+\IEEEauthorblockA{School of Computer Science, UPES, Dehradun, India}}
+
+\maketitle
+
+\begin{abstract}
+When a benchmark becomes slower between two releases, developers run \texttt{git bisect} to find the commit
+responsible. Bisection trusts every measurement, yet on an ordinary laptop the same benchmark varies by several
+percent from run to run, and one misleading measurement can steer the search to the wrong commit, which is then
+reported with full confidence. We present \PH{}, which localizes the commit behind a performance change with
+paired sequential probability ratio tests, probabilistic bisection with a learned verdict-error rate, and a final
+paired check, and which answers ``no change'' or ``uncertain'' instead of guessing. A ranking of commits (lexical
+retrieval, optionally re-scored by an LLM) decides which suspects are tested first. We evaluate with a
+record-and-replay protocol: every commit of a window is benchmarked exhaustively, ground truth is the change point
+of the whole recording, and all methods are replayed on the same real samples. The evaluation covers 25 clear
+windows of 20 distinct regressions: 14 SWE-fficiency performance changes and 6 pandas regressions, five of which are
+evaluated in both 20- and 100-commit windows. We compare \PH{} with plain, careful and adaptive \texttt{git bisect}.
+Without added noise every method is almost always right and plain bisection is the cheapest, also on 100-commit
+windows. With added noise of $\sigma=0.05$ on the log scale, plain bisection named a wrong commit in 23 of 700, 78 of
+300 and 94 of 250 replays on the three window sets, and the strongest noise-aware baseline in up to 21 of 250, while
+\PH{} did so once in 1\,250 replays, at a cost similar to that baseline. These are replay estimates from few cases,
+not general error rates. An ablation shows that two safeguards, soft bisection updates and a final paired check,
+back each other up: removing either alone changes little, removing both raises the error to about 5\,\%. The ranking
+saves 12--20 runs; the LLM adds no measurable benefit over retrieval. Independent re-recordings confirm the
+ground truth on other hardware (all 14 SWE-fficiency change points reproduced on GitHub-hosted runners in two
+sessions). Under real background load on the laptop (three windows, run-to-run noise 0.14), plain bisection named a
+wrong commit in 121 of 150 replays and \PH{} in 1, at four times the cost; this result also shows that reference
+measurements taken at a different time from the search mislead every method.
+\end{abstract}
+
+\begin{IEEEkeywords}
+performance regression, bisection, sequential testing, benchmarking noise, fault localization
+\end{IEEEkeywords}
+
+\section{Introduction}
+A performance regression is usually noticed late: a release is slower than the one before it, and tens to hundreds
+of commits lie in between. The standard tool for finding the responsible commit is \texttt{git bisect}~\cite{gitbisect},
+which halves the range with one good/bad verdict per step. For functional bugs a verdict is reliable. For
+performance it is not: a benchmark on a developer laptop varies with temperature, background load and frequency
+scaling~\cite{kalibera2013,laaber2019}, and Ocariza~\cite{ocariza2022} showed that bisection over performance
+histories is affected by this noise. One wrong verdict discards the half of the range that contains the culprit,
+and bisection then reports a wrong commit with the same confidence as a right one.
+
+The usual remedy is to repeat each measurement (``careful'' bisection), which lowers the error rate but multiplies
+the cost and still says nothing about how sure the answer is. This paper asks two questions: \emph{how many noisy
+benchmark runs does reliable localization take}, and \emph{under which conditions does a noise-aware method pay off
+against plain bisection}? We answer the second question as carefully as the first, because the answer is not
+``always''.
+
+\PH{} treats localization as a sequential decision problem. It first checks that the good and bad commits differ at
+all. It then tests the most suspicious commits directly against their parents with a paired sequential test,
+switches to probabilistic bisection when that is expected to be cheaper, learns the error rate of its own verdicts
+from their contradictions, and confirms the final answer before reporting it.
+
+\textbf{Contributions.}
+\begin{enumerate}
+\item A localization method that combines a ranked suspect queue, paired SPRTs and probabilistic bisection with a
+learned verdict-error rate, with explicit ``no change'' and ``uncertain'' outcomes (Section~\ref{sec:approach}).
+\item A record-and-replay protocol with ground truth measured by change-point analysis of exhaustive recordings,
+so that all methods face identical real noise (Section~\ref{sec:method}).
+\item An evaluation on 25 clear windows of 20 distinct regressions from two projects, including C-extension builds
+of pandas and 100-commit windows, against three bisection baselines, one of them noise-aware, with an ablation of every component and with
+independent re-recordings on other hardware and under real background load (Section~\ref{sec:results}). It identifies where \PH{} helps (noisy measurements) and where plain bisection
+is the better choice (quiet measurements of large changes).
+\item An open-source CLI and GitHub Action, with all recordings and the scripts that regenerate every number in
+this paper~\cite{repo}.
+\end{enumerate}
+
+\section{Background and Related Work}
+\textbf{Selecting what to test.} PerfScope~\cite{huang2014} prioritizes commits for performance testing by static
+risk analysis, and Perphecy~\cite{oliveira2017} predicts which tests to run per commit. Both act before a regression
+is observed; \PH{} acts after one has been seen and verifies its answer by measurement. Sayedsalehi et
+al.~\cite{sayedsalehi2026} batch performance tests by risk and assume accurate test outcomes.
+
+\textbf{Detecting and isolating regressions.} Daly et al.~\cite{daly2020} use change-point detection on continuous
+integration performance histories; we use change-point analysis offline to establish ground truth. Heger et
+al.~\cite{heger2013} isolate the root cause of a regression from performance-aware unit tests and the revision
+history. Selective bisection~\cite{saha2017} reduces the cost of bisecting functional bugs. Ocariza~\cite{ocariza2022}
+studied the effectiveness of bisection for performance regressions, which motivates this work.
+
+\textbf{Noise and sequential decisions.} Rigorous benchmarking requires repeated, randomized
+measurement~\cite{kalibera2013}, and cloud and laptop measurements vary considerably~\cite{laaber2019}.
+AdapBench~\cite{koch2026} stops microbenchmarks early once their result is clear; it decides how long to run a
+benchmark, not which commit to blame. Wald's SPRT~\cite{wald1945} decides between two hypotheses with the fewest
+expected samples; Huber's robust variant~\cite{huber1965} clips the likelihood ratio to tolerate outliers.
+Searching with noisy answers has a long theory: probabilistic bisection~\cite{horstein1963,waeber2013} maintains a
+posterior over the target and queries its median, and noisy binary search~\cite{karp2007} bounds the number of
+queries needed. These results assume a known error rate; \PH{} learns it from the verdicts.
+
+\section{Approach}\label{sec:approach}
+The input is a repository, a known-good commit $c_0$, a known-bad commit $c_n$ and a benchmark command; the commits
+$c_1,\dots,c_n$ on the first-parent line are the candidates. We assume a single change point: commits before the
+culprit behave like $c_0$, the culprit and later commits like $c_n$. Times are compared on a log scale, because
+laptop noise is multiplicative.
+
+\subsection{Ranking (no benchmark runs)}
+For each candidate \PH{} builds a document from its commit message, changed files, changed functions (parsed per
+language) and, optionally, its pull request. A retriever scores the documents against a query built from the
+benchmark code, giving $R_j$: BM25~\cite{bm25} in the pandas experiments, BM25 fused with a dense embedding by
+reciprocal rank fusion in the SWE-fficiency experiments. Optionally an LLM (Gemini, temperature 0, JSON-schema
+output) scores the top 10 retrieved commits, giving $L_j$. The prior is
+\begin{equation}
+\pi_j = \frac{\varepsilon}{n} + (1-\varepsilon)\,\bigl(w L_j + (1-w) R_j\bigr),\quad \varepsilon=0.05,\ w=0.7,
+\end{equation}
+so no commit has zero probability. Without an LLM, $w=0$.
+
+\subsection{Calibration}
+Good and bad are sampled alternately (5 to 20 runs each) until the log difference of their medians is significant,
+$t=|\hat\mu_b-\hat\mu_g|/(\hat\sigma\sqrt{1/n_g+1/n_b})\ge 3.6$, and at least 3\,\%. The threshold is strict because
+the test is re-examined after every pair. If it is not reached after 20 runs each, \PH{} stops with ``no change''.
+$\hat\sigma$ is a pooled standard deviation after winsorizing at 3 MAD, with a floor of 2\,\%. All baselines share
+this calibration, so differences between methods come from the search alone.
+
+\subsection{Paired SPRT against the parent}
+To test whether $c_j$ is the culprit, \PH{} measures parent and suspect in alternating pairs (PC, then CP, so that
+slow drift cancels within a pair) and tests the log ratio $d=\log t(c_j)-\log t(c_{j-1})$:
+$H_1: d\sim\mathcal N(D,s^2)$ against $H_0: d\sim\mathcal N(0,s^2)$, where $D$ is the calibrated log change and
+$s^2=2\hat\sigma^2$. Each pair adds
+\begin{equation}
+\Lambda \mathrel{+}= \mathrm{clip}\Bigl(\frac{2\tilde d D - D^2}{2s^2},\,-k,\,k\Bigr),\quad \tilde d=\mathrm{clip}(d,0,D),
+\end{equation}
+with $k$ two thirds of the decision threshold (Huber clipping~\cite{huber1965}): one outlier cannot decide a test on
+its own. The test accepts at $\Lambda\ge\log\frac{1-\beta}{\alpha}$ and rejects at $\Lambda\le\log\frac{\beta}{1-\alpha}$.
+
+\subsection{Suspect queue and cost-based switching}
+Suspects are checked in order of posterior probability with $\alpha=0.01$ (a wrong accept is a wrong answer) and
+$\beta=0.2$ (a wrong reject is recoverable: the suspect keeps part of its probability). Before each check, \PH{}
+compares expected costs estimated from calibration: checking suspect $j$ costs $\pi_j A + (1-\pi_j)(B_r + C(\pi'))$
+against $C(\pi)$ for bisecting at once, where $A$ and $B_r$ are the expected runs of an accept and a reject,
+$\pi'$ is the posterior after a reject, and $C(\pi)=f\,T\,H(\pi)+K$ the cost of bisection ($H$ the posterior
+entropy in bits, $T$ the expected runs per test, $K$ the final check, $f=3.5$). At most five suspects are checked.
+Samples taken by a rejected check are replayed through a strict SPRT ($\alpha=\beta=0.01$); if it decides, they
+count as bisection verdicts at no extra cost.
+
+\subsection{Probabilistic bisection with a learned error rate}
+Each bisection step tests the commit at the weighted median of the posterior with a single-commit SPRT against the
+current good and bad levels; one fresh run of good or bad per step (alternating) keeps those levels current under
+drift. A verdict ``bad at $m$'' agrees with every culprit position $j\le m$. With $a_j$ agreeing and $d_j$
+disagreeing verdicts, the posterior mixes over an unknown error rate $e$:
+\begin{equation}
+P(j\mid\text{verdicts}) \propto \pi_j \sum_e w_e\,(1-e)^{a_j} e^{d_j},
+\end{equation}
+with $e\in\{0.02,0.05,0.1,0.2,0.3,0.4\}$ and prior weights favouring small $e$. Consistent verdicts behave like soft
+bisection; contradictions shift the mixture to large $e$, flatten the posterior and lead to more tests instead of
+false certainty.
+
+\subsection{Final check}
+When a commit's posterior reaches 0.95 it is tested against its parent with the paired SPRT ($\alpha=0.05$). If the
+check rejects, the commit is pushed down and the search continues; after three failed checks \PH{} stops with
+``uncertain'' and lists the most likely commits.
+
+\section{Evaluation Method}\label{sec:method}
+\subsection{Record and replay}
+Live runs cannot compare methods fairly, because each method would see different noise. We therefore record
+windows (good, candidates, bad) and benchmark every commit in shuffled rounds: 6 samples per commit and 20 per
+endpoint, each sample the mean of 5 repetitions in one process. Every method is then replayed 50 times per case,
+drawing samples from the recording in random order (seeded per replay). When a method needs more samples of a
+commit than were recorded, samples are reused; we report the reuse rate.
+
+\subsection{Datasets}
+\textbf{SWE-fficiency}~\cite{swefficiency}: performance-improving pull requests in sympy, dask and xarray. We recorded
+23 pure-Python cases with 20-commit windows on a Windows~11 laptop; each window holds the expert pull request at a
+random position. The workloads were generated for the culprit and the commit messages describe the performance
+work, which makes ranking on this set optimistic. \textbf{pandas}: regressions flagged by the asv~\cite{asv}
+continuous benchmarking of pandas, recorded under WSL2 on the same laptop with an incremental C-extension build per
+commit and Python packages pinned to the date of each case's bad commit. We recorded 11 cases with 20-commit windows and 6 of them
+again with 100-commit windows. The 100-commit windows are \emph{not} additional regressions: all five that are clear
+belong to the six clear 20-commit pandas regressions, and they test the effect of window length on the same changes.
+The evaluation therefore covers 20 distinct regressions in 25 windows. We analyse the three window sets separately and
+never pool them; each bootstrap resamples the cases of one set.
+
+\subsection{Measured ground truth}
+For each recording we find the best single change point (least squared error over all splits of the log samples)
+and call a window \emph{clear} when the effect is at least 5\,\%, a bootstrap over samples picks the same point in at
+least 90\,\% of 1000 resamples, the local Welch $t$ between the two adjacent commits is at least 4, and no second step
+is half as large. Table~\ref{tab:data} lists the outcome. In all 25 clear windows (20 distinct regressions) the
+measured change point is the labelled culprit. Claims are made on clear windows only; in a weak window the recording does not pin down one commit,
+so a method scored against the label can be ``wrong'' for agreeing with the data.
+
+\begin{table}[t]
+\centering
+\caption{Recorded windows by measured verdict, and the recording machine's own noise (median within-commit
+standard deviation of log run time). The 100-commit set re-records 6 of the 11 pandas regressions.}
+\label{tab:data}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l r r r r r}
+\toprule
+Dataset & recorded & clear & weak & none & noise \\
+\midrule
+SWE-fficiency, 20 commits & 23 & 14 & 4 & 5 & 0.059 \\
+pandas, 20 commits & 11 & 6 & 2 & 3 & 0.022 \\
+pandas, 100 commits & 6 & 5 & 1 & 0 & 0.016 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Methods and metrics}
+We compare four bisection strategies and \PH{}. \emph{git bisect}: one run per step. \emph{Careful git bisect}: the
+median of five runs per step. \emph{Adaptive git bisect}, a noise-aware baseline of our own design that mirrors what
+a careful engineer might do: at each step the commit is run at least three times and then until the 95\,\%
+$t$-interval of its mean log time lies on one side of the midpoint between the good and bad levels, at most ten
+runs. \emph{\PH{} with a uniform prior} isolates the statistics from the ranking. Every method pays the same
+calibration. Per replay we record whether the answer is correct, \emph{wrong and confident} (a wrong commit reported
+as the answer), unresolved (``uncertain'' or test budget spent), and the number of benchmark runs. Intervals are
+95\,\% case-level cluster bootstraps (10\,000 resamples), because replays of one case are not independent. Because
+wrong answers are rare for some methods, we also report them as counts out of all replays of a set (cases $\times$ 50:
+700 for SWE-fficiency, 300 and 250 for the pandas sets).
+
+\subsection{Noise injection}
+To ask how methods degrade, we multiply every drawn sample by $\exp(\sigma z)$, $z\sim\mathcal N(0,1)$ drawn fresh
+for each sample, for $\sigma\in\{0,0.05,0.10,0.15,0.20\}$. For reference, the machine's own noise is 0.016--0.059
+(Table~\ref{tab:data}); $\sigma=0.05$ is in the range of the SWE-fficiency recordings, and larger values model a
+busier or less stable machine.
+
+\section{Results}\label{sec:results}
+\input{tables_generated}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig_noise.pdf}
+\caption{Replay under added noise on clear windows, 50 replays per case and level. Top: wrong commit reported as
+confident (shaded: 95\,\% case-level CI). Bottom: mean benchmark runs (log scale). Dotted line: the recording
+machine's own noise.}
+\label{fig:noise}
+\end{figure*}
+
+\subsection{RQ1: Without added noise, is noise-aware localization needed?}
+Mostly not. Table~\ref{tab:main} shows that on clear windows every method is almost always right: plain
+\texttt{git bisect} names a wrong commit in 2.3\,\% of SWE-fficiency replays (95\,\% CI 0--5.9), 0.7\,\% on pandas
+(0--1.3) and 0.4\,\% on 100-commit pandas windows (0--1.2), and \PH{} in none; these differences are not significant.
+Plain bisection is also the cheapest: \PH{} needs 2.2 more runs on SWE-fficiency (CI 1.9--2.7), 8.9 more on pandas
+(3.0--17.4) and 10.6 more on 100-commit windows (0.0--24.1).
+
+We expected larger windows to favour \PH{}, because bisection needs more steps there while a good ranking does not.
+This did not happen. Moving from 20 to 100 commits added only two bisection steps (14.5 to 16.8 runs), and the cost
+of \PH{} depends on the ranking: on the three 100-commit cases whose culprit was ranked first or second it needed
+16.0--20.0 runs against 17.0 for \texttt{git bisect}, but 32.4 and 52.0 runs on the two cases ranked 33rd and 23rd.
+Against the repeated-measurement baselines \PH{} is cheaper: 14.3 runs fewer than careful bisection on SWE-fficiency
+(13.5--15.3) and 16.6 fewer on 100-commit windows (3.0--28.0), and 6.7 fewer than adaptive bisection on
+SWE-fficiency (6.2--7.3).
+
+\subsection{RQ2: How do the methods degrade under noise?}
+Fig.~\ref{fig:noise} shows the degradation. Bisection errors grow with noise and with window length: at
+$\sigma=0.05$ plain \texttt{git bisect} is wrong with confidence in 3.3\,\% of SWE-fficiency replays, 26.0\,\% on
+20-commit pandas windows and 37.6\,\% on 100-commit windows. Repeating measurements helps but does not remove the
+problem: careful bisection reaches 16.0\,\% and adaptive bisection 8.4\,\% on 100-commit windows. \PH{} named a
+wrong commit in 0 of 700, 0 of 300 and 1 of 250 replays at $\sigma=0.05$ (upper CI bound 1.2\,\%) and in at most 5
+of 250 (2.0\,\%) at any level up to $\sigma=0.20$; with a uniform prior, in at most 1 of 250. The robustness therefore
+comes from the statistics, not from the ranking. These figures are estimates from 5 to 14 cases with 50 seeded
+replays each and, at $\sigma\ge0.10$, heavy reuse of recorded samples (Section~\ref{sec:threats}). They show that
+\PH{}'s wrong answers were rare in this setup; they do not establish a general error rate.
+
+At $\sigma=0.05$ the strongest baseline and \PH{} cost about the same (31.2 vs.\ 30.7 runs on 20-commit pandas
+windows; 41.7 vs.\ 43.7 on 100-commit windows; paired differences $-0.4$ [$-7.7$, 8.8] and 2.0 [$-15.4$, 19.6]),
+while \PH{} makes fewer wrong calls (0 vs.\ 4 of 300 and 1 vs.\ 21 of 250). At higher noise \PH{} pays in runs and in
+answers: at $\sigma=0.10$ it needs 78.7 runs on 20-commit pandas windows against 42.6 for adaptive bisection (which
+is wrong in 11.7\,\%), and at $\sigma=0.15$ it is correct in only 68.7\,\% of replays, because calibration no longer
+separates good from bad and \PH{} answers ``no change'' or ``uncertain'' rather than guess. A developer who prefers a
+cheap answer that is sometimes wrong should use adaptive bisection; one who acts on the answer should prefer one
+that says when it does not know.
+
+\subsection{RQ3: Which components matter?}
+Table~\ref{tab:ablation} removes one component at a time. Two components save runs: the prior (12.3--20.2 runs
+without noise) and the suspect queue (4.6--9.1 runs). The LLM does not: removing it changes the cost by $-3.2$ to
+$+4.0$ runs, never significantly. Cost-based switching and reuse of queue samples save little (at most 6.6 runs,
+mostly not significant). No single statistical safeguard is necessary for the observed reliability: without the SPRT, the learned
+error rate, the drift anchor, the final check or soft updates, the error stays at or below 1.0\,\% under noise, and
+several of them cost runs (removing the final check saves 21.8 runs at $\sigma=0.10$). This raises the question why
+they are kept. Table~\ref{tab:pairs} removes them in pairs. Only one pair matters: without both soft updates and the
+final check, \PH{} names a wrong commit in 15 of 300 and 13 of 250 replays (5.0 and 5.2\,\%), while every other pair
+stays at or below 5 of 250 (2.0\,\%). The two guard against the same failure, a wrong verdict that steers the search
+to a wrong commit, at different moments. Soft updates keep probability on the half that a verdict discards, so later
+verdicts can return to it; the final check refuses to report a commit that does not clearly beat its parent. Under independent noise either one
+suffices.
+
+The SPRT, the learned error rate and the drift anchor contributed no measurable reliability in replay, and we do not
+claim that they are necessary. The anchor targets slow drift, which replay in random order cannot contain, and the
+learned error rate targets persistent runs of contradictory verdicts, which independent noise rarely produces;
+whether they earn their cost under real interference is open. Removing all five safeguards gives two different
+error rates in Tables~\ref{tab:ablation} and~\ref{tab:pairs} because the two configurations differ in one respect:
+the SPRT is replaced by a single run per test in the former (46/300 and 42/250 wrong, 15.3 and 16.8\,\%) and by the
+median of five runs in the latter (26/300 and 14/250, 8.7 and 5.6\,\%); everything else is identical, and both rows
+are regenerated by the same scripts. We do not tune a leaner default on these 25 windows, because that would overfit
+them.
+
+\textbf{What the final check buys.} The final check is the most expensive safeguard, so Table~\ref{tab:final}
+separates what it detects from what it merely refuses. Without added noise and at $\sigma=0.05$ it almost never
+rejects a commit and changes no outcome. At $\sigma=0.10$ it behaves differently on the two pandas sets. On 20-commit
+windows it caught 1 wrong commit but rejected the correct one 96 times; most searches then returned to the correct
+commit, and the net effect was one wrong answer fewer, 10 more unresolved answers and 21.8 more runs per replay. On
+100-commit windows it caught 12 wrong commits and missed 3, and it prevented 10 of 15 wrong answers (15 to 5 of 250),
+at the cost of 36.6 runs per replay and 12 more unresolved answers. The check is thus a low-power filter: it rejects
+correct commits often, which costs runs, and it earns that cost only where bisection actually goes wrong, which in
+our data means long windows under strong noise. We keep it in the default for that case and because its repeated
+rejection is what produces ``uncertain''; a user with quiet measurements loses nothing by disabling it. Raising its
+power, for example by reusing the samples bisection has already taken, is future work.
+
+\begin{table}[t]
+\centering
+\caption{The final check: outcomes with and without it (counts of replays) and mean runs. c/f/m: final checks that
+rejected a wrong commit (caught), rejected the correct commit (false), accepted a wrong commit (missed).}
+\label{tab:final}
+\footnotesize\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{l l r r r r r}
+\toprule
+Set, $\sigma$ & check & correct & wrong & unres. & runs & c/f/m \\
+\midrule
+pandas 20, 0.10 & on & 282 & 2 & 10 & 78.7 & 1/96/0 \\
+ & off & 281 & 3 & 0 & 56.9 & -- \\
+pandas 100, 0.05 & on & 248 & 1 & 2 & 43.7 & 0/5/0 \\
+ & off & 249 & 1 & 1 & 39.1 & -- \\
+pandas 100, 0.10 & on & 235 & 5 & 17 & 117.8 & 12/74/3 \\
+ & off & 227 & 15 & 5 & 81.2 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Safeguards removed in pairs: wrong-and-confident replays (count, \%) and mean runs. Other pairs: the
+largest error among the remaining eight pairs. $^{*}$As the last row of Table~\ref{tab:ablation} but with the
+median of five runs per test instead of one.}
+\label{tab:pairs}
+\footnotesize\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{l rr rr}
+\toprule
+ & \multicolumn{2}{c}{pandas 20, $\sigma=0.10$} & \multicolumn{2}{c}{pandas 100, $\sigma=0.05$} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Removed & wrong & runs & wrong & runs \\
+\midrule
+nothing (full) & 2/300 (0.7\,\%) & 78.7 & 1/250 (0.4\,\%) & 43.7 \\
+final check & 3/300 (1.0\,\%) & 56.9 & 1/250 (0.4\,\%) & 39.1 \\
+soft updates & 3/300 (1.0\,\%) & 60.5 & 2/250 (0.8\,\%) & 36.6 \\
+final check + soft updates & 15/300 (5.0\,\%) & 47.8 & 13/250 (5.2\,\%) & 33.3 \\
+other pairs, worst & 4/300 (1.3\,\%) & -- & 5/250 (2.0\,\%) & -- \\
+all five$^{*}$ & 26/300 (8.7\,\%) & 44.7 & 14/250 (5.6\,\%) & 38.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ4: How good is the ranking, and what does the LLM add?}
+Table~\ref{tab:rank} reports the ranking. On SWE-fficiency it is nearly perfect, but the commit messages describe the
+performance work and the workloads were written for the culprit, so we treat these numbers as an upper bound. On
+real pandas regressions BM25 ranks the culprit first in 3 of 11 cases (20 commits) and 3 of 6 (100 commits). The LLM
+re-scores only the top 10 retrieved commits, so it cannot recover a culprit that retrieval misses; on the 100-commit
+windows it changed no culprit's rank, lowering the bits still needed in 3 cases and raising them in 3. At temperature
+0 its output was still not deterministic: over four runs on the 11 pandas cases, recall@1 varied between 0.27 and
+0.45. Together with the ablation, this argues for retrieval as the default and the LLM as an option.
+
+\begin{table}[t]
+\centering
+\caption{Ranking quality: recall@1 and MRR of the culprit, and mean bits still needed to locate it ($\log_2 n$ for a
+uniform prior). pandas 20: range over four LLM runs.}
+\label{tab:rank}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{tabular}{l r r r}
+\toprule
+ & SWE (68) & pandas 20 (11) & pandas 100 (6) \\
+\midrule
+R@1 retrieval & 0.85 & 0.27 & 0.50 \\
+R@1 retrieval + LLM & 1.00 & 0.27--0.45 & 0.50 \\
+MRR retrieval & 0.91 & 0.39 & 0.60 \\
+MRR retrieval + LLM & 1.00 & 0.43--0.51 & 0.60 \\
+bits, uniform & 4.32 & 4.32 & 6.64 \\
+bits, retrieval & 2.60 & 3.96 & 4.49 \\
+bits, retrieval + LLM & 0.78 & 3.69--3.82 & 4.28 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RQ5: Do CI labels and quiet windows hold up?}
+In all 25 clear windows the measured culprit equals the label. One pandas regression flagged by continuous
+benchmarking (pandas-asv-73) points at a documentation-only commit; the recording shows the slowdown two commits
+later, in a change to the kurtosis code. On the five SWE-fficiency windows that show no change on our machine, the
+shared calibration answers ``no change'' in 91.2\,\% of replays; in the rest every bisection strategy names a commit
+(8.8\,\%, CI 0.4--22.0) and \PH{} does so in 6.4\,\% (0--16.8). \PH{}'s safeguards therefore do little against false
+alarms on windows without a real change: the protection comes from calibration, and its threshold sets the rate.
+
+\subsection{RQ6: Do the results hold on independent recordings, other hardware and real load?}
+All results so far replay the recordings from which the ground truth was measured. We therefore recorded the same
+windows again, independently, and replayed every method on the new recordings with \emph{no added noise}, scoring
+against the culprit measured on the original recording (Table~\ref{tab:indep}).
+
+\textbf{Other hardware.} We re-recorded the 14 clear SWE-fficiency windows on GitHub-hosted runners (4 virtual CPUs,
+16\,GB; 28 jobs on five CPU models, mostly AMD EPYC), each window twice in separate sessions. Both sessions classify
+all 14 windows as clear with the same change point as the laptop. The runners were quieter than the laptop (noise
+0.017 vs.\ 0.059), and the results repeat those of Table~\ref{tab:main}: plain \texttt{git bisect} named a wrong
+commit in 10 and 12 of 700 replays, \PH{} in none, at 16.0 against 14.1 runs.
+
+\textbf{Real background load.} We re-recorded three 100-commit pandas windows (46, 70, 86) on the laptop while ten
+processes alternated between CPU spinning and idling for random intervals of 1--20\,s
+(\texttt{load\_noise.py}). The run-to-run noise rose from 0.016 to 0.140, between the injected levels 0.10 and 0.15; the step remained visible (the same change point, at about the same size), but the
+windows are only weak by our criteria. One property of the recording protocol mattered here: the extra endpoint
+samples are taken after all interleaved rounds, and under time-varying load they were shifted against the round
+samples by up to 25\,\% (window 86, $\log$ shift 0.224), whereas on the quiet recording the shift was at most 5\,\%.
+With all endpoint samples, every method calibrates against stale reference levels and fails on window 86 (no method
+found its culprit in any replay), and \PH{} named a wrong commit in 37 of 150 replays. Using only the endpoint
+samples taken in the interleaved rounds, plain bisection is wrong in 121 of 150 replays, careful bisection in 62,
+adaptive bisection in 77, and \PH{} in 1 (8 unresolved), at 92.5 runs against 20.9. We report both analyses; the
+choice of the second rests on the measured shift, not on the outcomes, but it was made after seeing them. Two lessons
+follow. Under real interference the outcome resembles injected noise of a similar level (Fig.~\ref{fig:noise}:
+at $\sigma=0.10$--$0.15$ plain bisection was wrong in 62--64\,\% and \PH{} in at most 2\,\% of replays), so the
+injected-noise results are not an artefact of their idealised noise; and reference measurements must be interleaved
+with the search, which \PH{}'s drift anchor does in live use but replay cannot
+represent. Without a prior, \PH{} was wrong in 25 of 150 replays here, so under heavy noise the ranking also buys
+reliability, not only runs. These are three windows of one machine, with heavy reuse of the six recorded samples
+(57\,\% of \PH{}'s draws).
+
+\begin{table}[t]
+\centering
+\caption{Replay on independent re-recordings, no added noise, truth from the original recording: wrong commit named
+as confident (count) and mean runs. Load: real background load; ``rounds'' uses only endpoint samples taken in the
+interleaved rounds.}
+\label{tab:indep}
+\footnotesize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{l rr rr rr}
+\toprule
+ & \multicolumn{2}{c}{GitHub, s.~1} & \multicolumn{2}{c}{GitHub, s.~2} & \multicolumn{2}{c}{Load, rounds} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Method & wrong & runs & wrong & runs & wrong & runs \\
+\midrule
+git bisect & 10/700 & 14.1 & 12/700 & 14.2 & 121/150 & 20.9 \\
+careful git bisect & 0/700 & 30.7 & 0/700 & 30.7 & 62/150 & 45.6 \\
+adaptive git bisect & 0/700 & 22.5 & 0/700 & 22.5 & 77/150 & 57.8 \\
+\PH{}, uniform prior & 0/700 & 35.0 & 0/700 & 35.1 & 25/150 & 245.6 \\
+\PH{} & 0/700 & 16.0 & 0/700 & 16.1 & 1/150 & 92.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Threats to Validity}\label{sec:threats}
+\textbf{Sample size.} Claims rest on 25 clear windows of 20 distinct regressions from two projects and one laptop, with wide intervals.
+\textbf{Synthetic noise.} Most noise results use i.i.d. log-normal noise without drift or bursts; real background
+load was evaluated on only three windows of one machine (RQ6); real interference may be correlated in time, which would hurt bisection more and
+\PH{}'s drift handling less, or the reverse. \textbf{Replay reuse.} With 6 recorded samples per commit, methods that
+need many runs reuse samples: for \PH{} at most 17\,\% of draws at $\sigma\le0.05$, but about half on pandas at $\sigma\ge0.10$.
+Reused samples get fresh noise but share their base value, which flatters many-run methods, so the high-noise
+reliability of \PH{} is an optimistic estimate. \textbf{Circular truth.} Ground truth and replays use the same recordings in RQ1--RQ5. RQ6 separates them for 17
+windows: the change points of all 14 SWE-fficiency windows were reproduced on other hardware in two sessions, and
+those of the three pandas windows under load. \textbf{Recording protocol.} Extra endpoint samples taken after the
+interleaved rounds were biased under time-varying load (RQ6); future recordings should interleave them. \textbf{Tuning.} The queue parameters were chosen on simulation and SWE-fficiency replays before the pandas
+windows were recorded; a grid over them changed mean runs by less than one. \textbf{Ranking.} SWE-fficiency favours
+retrieval; pandas is the realistic ranking result. One LLM was tested.
+
+\section{Conclusion}
+Plain \texttt{git bisect} is the right tool when measurements are quiet and the change is large: in our data it was
+as reliable as anything else and the cheapest, also on 100-commit windows. Once measurements are noisy, bisection,
+plain or careful, names wrong commits with confidence, increasingly so on longer histories. Soft probabilistic updates and a final paired check, backed by sequential tests, keep localization correct under the same noise, at the cost of
+the strongest noise-aware baseline when noise is moderate and at a higher cost when it is large, and they say
+``uncertain'' instead of guessing. A ranking of suspects pays back part of that cost; an LLM on top of lexical
+retrieval did not. Independent re-recordings on other hardware reproduced the ground truth and the results, and three windows under
+real background load showed the largest gap between \PH{} and bisection in this paper; extending that experiment to
+more windows and machines, with interleaved reference measurements, is the most important next step. It would also
+show whether the drift anchor and the learned error rate earn their cost. Further open questions are a leaner default set of safeguards, validated on new
+windows, and control of false alarms on windows without a change.
+
+\section*{Data Availability}
+{\raggedright
+Code, all recordings, ground-truth files and replay results are available at~\cite{repo}. Every table and figure
+is regenerated by scripts in that repository (\texttt{paper\_numbers.py}, \texttt{paper\_tables.py},
+\texttt{ablation\_pairs.py}, \texttt{final\_check\_tradeoff.py}, \texttt{independent\_validation.py}); the
+GitHub workflow \texttt{record-swe.yml} reproduces the runner recordings.\par}
+
+\section*{Acknowledgment}
+An AI assistant (Claude, Anthropic) was used to write parts of the code and the evaluation scripts and to draft
+this paper. The authors reviewed the text, and every number was regenerated from the committed recordings.
+\pending{Confirm this statement is accurate for all authors and matches the venue's policy.}
+
+\bibliographystyle{IEEEtran}
+\begin{thebibliography}{99}
+\bibitem{gitbisect} ``git-bisect: Use binary search to find the commit that introduced a bug,''
+\url{https://git-scm.com/docs/git-bisect}, git documentation.
+\bibitem{ocariza2022} F.~S. Ocariza, Jr., ``On the effectiveness of bisection in performance regression
+localization,'' \emph{Empirical Software Engineering}, vol.~27, no.~4, 2022.
+\bibitem{repo} ``Perfhound: source code, recordings and replay scripts,''
+\url{https://github.com/Kanika1779/PERFHOUND}.
+\bibitem{huang2014} P.~Huang, X.~Ma, D.~Shen, and Y.~Zhou, ``Performance regression testing target prioritization
+via performance risk analysis,'' in \emph{Proc. 36th Int. Conf. Software Engineering (ICSE)}, 2014.
+\bibitem{oliveira2017} A.~B. de~Oliveira, S.~Fischmeister, A.~Diwan, M.~Hauswirth, and P.~F. Sweeney, ``Perphecy:
+Performance regression test selection made simple but effective,'' in \emph{IEEE Int. Conf. Software Testing,
+Verification and Validation (ICST)}, 2017, pp.~103--113.
+\bibitem{sayedsalehi2026} A.~Sayedsalehi, P.~C. Rigby, and G.~Mierzwinski, ``Risk-aware batch testing for
+performance regression detection,'' arXiv:2604.00222, 2026.
+\bibitem{daly2020} D.~Daly, W.~Brown, H.~Ingo, J.~O'Leary, and D.~Bradford, ``The use of change point detection to
+identify software performance regressions in a continuous integration system,'' in \emph{Proc. ACM/SPEC Int. Conf.
+Performance Engineering (ICPE)}, 2020, pp.~67--75.
+\bibitem{heger2013} C.~Heger, J.~Happe, and R.~Farahbod, ``Automated root cause isolation of performance regressions
+during software development,'' in \emph{Proc. ACM/SPEC Int. Conf. Performance Engineering (ICPE)}, 2013, pp.~27--38.
+\bibitem{saha2017} R.~Saha and M.~Gligoric, ``Selective bisection debugging,'' in \emph{Fundamental Approaches to
+Software Engineering (FASE)}. Springer, 2017, pp.~60--77.
+\bibitem{kalibera2013} T.~Kalibera and R.~Jones, ``Rigorous benchmarking in reasonable time,'' in \emph{Proc. Int.
+Symp. Memory Management (ISMM)}, 2013, pp.~63--74.
+\bibitem{laaber2019} C.~Laaber, J.~Scheuner, and P.~Leitner, ``Software microbenchmarking in the cloud. How bad is it
+really?'' \emph{Empirical Software Engineering}, vol.~24, no.~4, pp.~2469--2508, 2019.
+\bibitem{koch2026} S.~Koch, J.~Heisterberg, N.~Japke, T.~Schirmer, and D.~Bermbach, ``AdapBench: Adaptive
+early-stopping and prioritization for efficient microbenchmarking in cloud-based CI/CD,'' arXiv:2611.01255, 2026.
+\bibitem{wald1945} A.~Wald, ``Sequential tests of statistical hypotheses,'' \emph{The Annals of Mathematical
+Statistics}, vol.~16, no.~2, pp.~117--186, 1945.
+\bibitem{huber1965} P.~J. Huber, ``A robust version of the probability ratio test,'' \emph{The Annals of
+Mathematical Statistics}, vol.~36, no.~6, pp.~1753--1758, 1965.
+\bibitem{horstein1963} M.~Horstein, ``Sequential transmission using noiseless feedback,'' \emph{IEEE Trans.
+Information Theory}, vol.~9, no.~3, pp.~136--143, 1963.
+\bibitem{waeber2013} R.~Waeber, P.~I. Frazier, and S.~G. Henderson, ``Bisection search with noisy responses,''
+\emph{SIAM J. Control and Optimization}, vol.~51, no.~3, pp.~2261--2279, 2013.
+\bibitem{karp2007} R.~M. Karp and R.~Kleinberg, ``Noisy binary search and its applications,'' in \emph{Proc. 18th
+ACM-SIAM Symp. Discrete Algorithms (SODA)}, 2007, pp.~881--890.
+\bibitem{bm25} S.~Robertson and H.~Zaragoza, ``The probabilistic relevance framework: BM25 and beyond,''
+\emph{Foundations and Trends in Information Retrieval}, vol.~3, no.~4, pp.~333--389, 2009.
+\bibitem{swefficiency} J.~J. Ma, M.~Hashemi, A.~Yazdanbakhsh, K.~Swersky, O.~Press, E.~Li, V.~J. Reddi, and
+P.~Ranganathan, ``SWE-fficiency: Can language models optimize real-world repositories on real workloads?'' in
+\emph{Proc. 43rd Int. Conf. Machine Learning (ICML)}, PMLR vol.~306, 2026.
+\bibitem{asv} ``airspeed velocity (asv): a tool for benchmarking Python packages over their lifetime,''
+\url{https://github.com/airspeed-velocity/asv}.
+\end{thebibliography}
+
+\end{document}

@@ -1,0 +1,621 @@
+{
+ "runner_cpus": {
+  "INTEL(R) XEON(R) PLATINUM 8573C": 1,
+  "AMD EPYC 7763 64-Core Processor": 13,
+  "AMD EPYC 9V74 80-Core Processor": 7,
+  "AMD EPYC 9V45 96-Core Processor": 6,
+  "Intel(R) Xeon(R) 6975P-C": 1
+ },
+ "gh1": {
+  "verdicts": {
+   "clear": 14,
+   "weak": 0,
+   "none": 0
+  },
+  "agree": 14,
+  "n": 14,
+  "noise": 0.01702154640590756,
+  "noise_orig": 0.05930911742087163,
+  "cases": [
+   {
+    "case": "dask__dask-10922",
+    "verdict": "clear",
+    "k_measured": 2,
+    "k_truth": 2,
+    "effect_new": 0.32791400887290795,
+    "effect_orig": 0.23048732459627536
+   },
+   {
+    "case": "dask__dask-6491",
+    "verdict": "clear",
+    "k_measured": 5,
+    "k_truth": 5,
+    "effect_new": 0.3693155961675488,
+    "effect_orig": 0.06373061321416248
+   },
+   {
+    "case": "dask__dask-7023",
+    "verdict": "clear",
+    "k_measured": 5,
+    "k_truth": 5,
+    "effect_new": 0.1887182528577304,
+    "effect_orig": 0.22073467191056595
+   },
+   {
+    "case": "sympy__sympy-15909",
+    "verdict": "clear",
+    "k_measured": 18,
+    "k_truth": 18,
+    "effect_new": 0.6309076381366536,
+    "effect_orig": 0.6207713754953084
+   },
+   {
+    "case": "sympy__sympy-17916",
+    "verdict": "clear",
+    "k_measured": 3,
+    "k_truth": 3,
+    "effect_new": 0.5539221520660744,
+    "effect_orig": 0.5598765670694139
+   },
+   {
+    "case": "sympy__sympy-18591",
+    "verdict": "clear",
+    "k_measured": 1,
+    "k_truth": 1,
+    "effect_new": 0.34707013080604004,
+    "effect_orig": 0.32705921146035233
+   },
+   {
+    "case": "sympy__sympy-21006",
+    "verdict": "clear",
+    "k_measured": 11,
+    "k_truth": 11,
+    "effect_new": 0.003222795830750029,
+    "effect_orig": 0.002693045593888026
+   },
+   {
+    "case": "sympy__sympy-21169",
+    "verdict": "clear",
+    "k_measured": 3,
+    "k_truth": 3,
+    "effect_new": 0.27503441826080127,
+    "effect_orig": 0.2715821833047134
+   },
+   {
+    "case": "sympy__sympy-21954",
+    "verdict": "clear",
+    "k_measured": 5,
+    "k_truth": 5,
+    "effect_new": 0.3600414501280671,
+    "effect_orig": 0.3294757654546184
+   },
+   {
+    "case": "sympy__sympy-24485",
+    "verdict": "clear",
+    "k_measured": 3,
+    "k_truth": 3,
+    "effect_new": 0.08387329404864692,
+    "effect_orig": 0.07824976359020844
+   },
+   {
+    "case": "sympy__sympy-25452",
+    "verdict": "clear",
+    "k_measured": 17,
+    "k_truth": 17,
+    "effect_new": 0.8382652164652225,
+    "effect_orig": 0.8232860035958888
+   },
+   {
+    "case": "sympy__sympy-25591",
+    "verdict": "clear",
+    "k_measured": 16,
+    "k_truth": 16,
+    "effect_new": 0.5507909990660579,
+    "effect_orig": 0.6366281317783375
+   },
+   {
+    "case": "sympy__sympy-26367",
+    "verdict": "clear",
+    "k_measured": 10,
+    "k_truth": 10,
+    "effect_new": 0.09082439662255386,
+    "effect_orig": 0.0745498448706913
+   },
+   {
+    "case": "sympy__sympy-27051",
+    "verdict": "clear",
+    "k_measured": 18,
+    "k_truth": 18,
+    "effect_new": 0.1969722217167449,
+    "effect_orig": 0.17152864387095743
+   }
+  ],
+  "methods": {
+   "git bisect": {
+    "correct": 690,
+    "wrong": 10,
+    "wrong_ci": [
+     1.4285714285714286,
+     0.0,
+     4.285714285714286
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 14.142857142857142,
+    "n": 700
+   },
+   "careful git bisect": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 30.714285714285715,
+    "n": 700
+   },
+   "adaptive git bisect": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 22.505714285714287,
+    "n": 700
+   },
+   "Perfhound, no prior": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 3.4220842861809864,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 34.98285714285714,
+    "n": 700
+   },
+   "Perfhound": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 16.042857142857144,
+    "n": 700
+   }
+  }
+ },
+ "gh2": {
+  "verdicts": {
+   "clear": 14,
+   "weak": 0,
+   "none": 0
+  },
+  "agree": 14,
+  "n": 14,
+  "noise": 0.016572595377976916,
+  "noise_orig": 0.05930911742087163,
+  "cases": [
+   {
+    "case": "dask__dask-10922",
+    "verdict": "clear",
+    "k_measured": 2,
+    "k_truth": 2,
+    "effect_new": 0.33649086652355786,
+    "effect_orig": 0.23048732459627536
+   },
+   {
+    "case": "dask__dask-6491",
+    "verdict": "clear",
+    "k_measured": 5,
+    "k_truth": 5,
+    "effect_new": 0.2719354036530215,
+    "effect_orig": 0.06373061321416248
+   },
+   {
+    "case": "dask__dask-7023",
+    "verdict": "clear",
+    "k_measured": 5,
+    "k_truth": 5,
+    "effect_new": 0.2012311616066716,
+    "effect_orig": 0.22073467191056595
+   },
+   {
+    "case": "sympy__sympy-15909",
+    "verdict": "clear",
+    "k_measured": 18,
+    "k_truth": 18,
+    "effect_new": 0.627081078440647,
+    "effect_orig": 0.6207713754953084
+   },
+   {
+    "case": "sympy__sympy-17916",
+    "verdict": "clear",
+    "k_measured": 3,
+    "k_truth": 3,
+    "effect_new": 0.5569047212840471,
+    "effect_orig": 0.5598765670694139
+   },
+   {
+    "case": "sympy__sympy-18591",
+    "verdict": "clear",
+    "k_measured": 1,
+    "k_truth": 1,
+    "effect_new": 0.34607502274530677,
+    "effect_orig": 0.32705921146035233
+   },
+   {
+    "case": "sympy__sympy-21006",
+    "verdict": "clear",
+    "k_measured": 11,
+    "k_truth": 11,
+    "effect_new": 0.0022498597898352895,
+    "effect_orig": 0.002693045593888026
+   },
+   {
+    "case": "sympy__sympy-21169",
+    "verdict": "clear",
+    "k_measured": 3,
+    "k_truth": 3,
+    "effect_new": 0.289816412800645,
+    "effect_orig": 0.2715821833047134
+   },
+   {
+    "case": "sympy__sympy-21954",
+    "verdict": "clear",
+    "k_measured": 5,
+    "k_truth": 5,
+    "effect_new": 0.3486379234254894,
+    "effect_orig": 0.3294757654546184
+   },
+   {
+    "case": "sympy__sympy-24485",
+    "verdict": "clear",
+    "k_measured": 3,
+    "k_truth": 3,
+    "effect_new": 0.07882869823462056,
+    "effect_orig": 0.07824976359020844
+   },
+   {
+    "case": "sympy__sympy-25452",
+    "verdict": "clear",
+    "k_measured": 17,
+    "k_truth": 17,
+    "effect_new": 0.8312971477773986,
+    "effect_orig": 0.8232860035958888
+   },
+   {
+    "case": "sympy__sympy-25591",
+    "verdict": "clear",
+    "k_measured": 16,
+    "k_truth": 16,
+    "effect_new": 0.5528381357494809,
+    "effect_orig": 0.6366281317783375
+   },
+   {
+    "case": "sympy__sympy-26367",
+    "verdict": "clear",
+    "k_measured": 10,
+    "k_truth": 10,
+    "effect_new": 0.09024029306217626,
+    "effect_orig": 0.0745498448706913
+   },
+   {
+    "case": "sympy__sympy-27051",
+    "verdict": "clear",
+    "k_measured": 18,
+    "k_truth": 18,
+    "effect_new": 0.18461308389136719,
+    "effect_orig": 0.17152864387095743
+   }
+  ],
+  "methods": {
+   "git bisect": {
+    "correct": 688,
+    "wrong": 12,
+    "wrong_ci": [
+     1.7142857142857142,
+     0.0,
+     5.142857142857143
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 14.16,
+    "n": 700
+   },
+   "careful git bisect": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 30.714285714285715,
+    "n": 700
+   },
+   "adaptive git bisect": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 22.54,
+    "n": 700
+   },
+   "Perfhound, no prior": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 3.6966168627610636,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 35.09,
+    "n": 700
+   },
+   "Perfhound": {
+    "correct": 700,
+    "wrong": 0,
+    "wrong_ci": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 0,
+    "runs": 16.14857142857143,
+    "n": 700
+   }
+  }
+ },
+ "noisy": {
+  "verdicts": {
+   "clear": 0,
+   "weak": 3,
+   "none": 0
+  },
+  "agree": 0,
+  "n": 3,
+  "noise": 0.14009417964166512,
+  "noise_orig": 0.015877498126491824,
+  "cases": [
+   {
+    "case": "pandas-asv-46",
+    "verdict": "weak",
+    "k_measured": 66,
+    "k_truth": 66,
+    "effect_new": 1.2166306904545618,
+    "effect_orig": 1.2310408889929858
+   },
+   {
+    "case": "pandas-asv-70",
+    "verdict": "weak",
+    "k_measured": 40,
+    "k_truth": 40,
+    "effect_new": 1.2237994299584791,
+    "effect_orig": 1.222965481127124
+   },
+   {
+    "case": "pandas-asv-86",
+    "verdict": "weak",
+    "k_measured": 62,
+    "k_truth": 62,
+    "effect_new": 1.2137797289764585,
+    "effect_orig": 1.1583590834278763
+   }
+  ],
+  "methods": {
+   "git bisect": {
+    "correct": 31,
+    "wrong": 110,
+    "wrong_ci": [
+     73.33333333333334,
+     56.00000000000001,
+     82.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 9,
+    "runs": 23.846666666666664,
+    "n": 150
+   },
+   "careful git bisect": {
+    "correct": 52,
+    "wrong": 89,
+    "wrong_ci": [
+     59.333333333333336,
+     32.0,
+     82.0
+    ],
+    "reuse": 0.0,
+    "unresolved": 0,
+    "no_change": 9,
+    "runs": 47.96666666666667,
+    "n": 150
+   },
+   "adaptive git bisect": {
+    "correct": 64,
+    "wrong": 77,
+    "wrong_ci": [
+     51.333333333333336,
+     22.0,
+     82.0
+    ],
+    "reuse": 18.896321070234112,
+    "unresolved": 0,
+    "no_change": 9,
+    "runs": 59.8,
+    "n": 150
+   },
+   "Perfhound, no prior": {
+    "correct": 93,
+    "wrong": 15,
+    "wrong_ci": [
+     10.0,
+     2.0,
+     24.0
+    ],
+    "reuse": 70.21888964629251,
+    "unresolved": 36,
+    "no_change": 9,
+    "runs": 264.06,
+    "n": 150
+   },
+   "Perfhound": {
+    "correct": 87,
+    "wrong": 37,
+    "wrong_ci": [
+     24.666666666666668,
+     2.0,
+     50.0
+    ],
+    "reuse": 65.99947898575894,
+    "unresolved": 17,
+    "no_change": 9,
+    "runs": 153.54666666666665,
+    "n": 150
+   }
+  }
+ },
+ "noisy_rounds": {
+  "verdicts": {
+   "clear": 0,
+   "weak": 3,
+   "none": 0
+  },
+  "agree": 0,
+  "n": 3,
+  "noise": 0.13958611576836885,
+  "noise_orig": 0.015877498126491824,
+  "cases": [
+   {
+    "case": "pandas-asv-46",
+    "verdict": "weak",
+    "k_measured": 66,
+    "k_truth": 66,
+    "effect_new": 1.2740654611121223,
+    "effect_orig": 1.2310408889929858
+   },
+   {
+    "case": "pandas-asv-70",
+    "verdict": "weak",
+    "k_measured": 40,
+    "k_truth": 40,
+    "effect_new": 1.1492654262615276,
+    "effect_orig": 1.222965481127124
+   },
+   {
+    "case": "pandas-asv-86",
+    "verdict": "weak",
+    "k_measured": 62,
+    "k_truth": 62,
+    "effect_new": 1.1809687331213832,
+    "effect_orig": 1.1583590834278763
+   }
+  ],
+  "methods": {
+   "git bisect": {
+    "correct": 26,
+    "wrong": 121,
+    "wrong_ci": [
+     80.66666666666667,
+     66.0,
+     92.0
+    ],
+    "reuse": 17.712647339917172,
+    "unresolved": 0,
+    "no_change": 3,
+    "runs": 20.926666666666666,
+    "n": 150
+   },
+   "careful git bisect": {
+    "correct": 85,
+    "wrong": 62,
+    "wrong_ci": [
+     41.33333333333333,
+     22.0,
+     57.99999999999999
+    ],
+    "reuse": 8.133411351667641,
+    "unresolved": 0,
+    "no_change": 3,
+    "runs": 45.57333333333333,
+    "n": 150
+   },
+   "adaptive git bisect": {
+    "correct": 70,
+    "wrong": 77,
+    "wrong_ci": [
+     51.333333333333336,
+     42.0,
+     60.0
+    ],
+    "reuse": 26.941271489558094,
+    "unresolved": 0,
+    "no_change": 3,
+    "runs": 57.78,
+    "n": 150
+   },
+   "Perfhound, no prior": {
+    "correct": 99,
+    "wrong": 25,
+    "wrong_ci": [
+     16.666666666666668,
+     8.0,
+     30.0
+    ],
+    "reuse": 75.07395847469127,
+    "unresolved": 32,
+    "no_change": 3,
+    "runs": 245.63333333333335,
+    "n": 150
+   },
+   "Perfhound": {
+    "correct": 143,
+    "wrong": 1,
+    "wrong_ci": [
+     0.6666666666666666,
+     0.0,
+     2.0
+    ],
+    "reuse": 56.87914623593885,
+    "unresolved": 8,
+    "no_change": 3,
+    "runs": 92.45333333333333,
+    "n": 150
+   }
+  }
+ }
+}
