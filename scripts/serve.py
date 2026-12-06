@@ -71,8 +71,18 @@ def run_job(job: dict) -> None:
         if code != 0 or not rep_path.is_file():
             raise RuntimeError(f"Perfhound exited with code {code}")
         rep = json.loads(rep_path.read_text(encoding="utf-8"))
-        job["result"] = {"culprit": rep.get("culprit") or "", "subject": rep.get("culprit_subject") or "",
-                         "confidence": rep.get("confidence"), "runs": rep.get("runs"), "stopped": rep.get("stopped")}
+        cul = rep.get("culprit") or ""
+        job["result"] = {"culprit": cul, "subject": rep.get("culprit_subject") or "",
+                         "confidence": rep.get("confidence"), "runs": rep.get("runs"), "stopped": rep.get("stopped"),
+                         # the evidence behind the answer, shown in the website's "Why this commit?" box
+                         "evidence": {"calibration": rep.get("calibration"), "tests": rep.get("tests"),
+                                      "calibration_runs": rep.get("calibration_runs"), "seconds": rep.get("seconds"),
+                                      "candidates": rep.get("candidates"),
+                                      "confirm": next((c for c in rep.get("confirmations") or [] if c.get("commit") == cul), None),
+                                      "queue": [{k: q.get(k) for k in ("rank", "commit", "ratio", "pairs", "decision")}
+                                                for q in rep.get("queue_checks") or []],
+                                      "tests_log": [{k: t.get(k) for k in ("commit", "subject", "verdict", "runs")}
+                                                    for t in rep.get("test_log") or []]}}
         job["status"] = "done"
     except Exception as e:  # noqa: BLE001 - reported to the page
         _log(job, f"ERROR: {e}")

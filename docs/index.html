@@ -157,6 +157,20 @@ button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
     .kv{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
     .kv span{font-size:13px;color:var(--mute);background:var(--card);border:1px solid var(--line);border-radius:999px;padding:4px 10px}
     .kv b{color:var(--ink);font-weight:600}
+    .why{display:none;margin-top:14px;border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:var(--card)}
+    .why.on{display:block;animation:rise .5s ease-out}
+    .why h3{font-size:17px;margin-bottom:10px}
+    .why ol{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+    .why li{display:grid;grid-template-columns:26px minmax(0,1fr);gap:10px}
+    .why li .i{width:24px;height:24px;border-radius:50%;background:#ff5a1f1f;color:var(--acc);display:grid;place-items:center;font:700 12px "JetBrains Mono",monospace}
+    .why b{font-weight:600}
+    .why p{margin:2px 0 0;font-size:14px;color:var(--mute)}
+    .why code{font-size:12.5px}
+    .vs{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;align-items:center;font:12.5px "JetBrains Mono",monospace;margin-top:6px}
+    .vs .bar{height:8px;border-radius:4px;background:var(--line)}.vs .bar i{display:block;height:100%;border-radius:4px}
+    .chips2{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+    .chips2 span{font:12px "JetBrains Mono",monospace;border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+    .chips2 .g{color:var(--ok)}.chips2 .b{color:var(--bad)}
     </style>
     <div class="card" id="vcard">
       <h2><span class="n">3</span>Verify by measurement</h2>
@@ -176,6 +190,7 @@ button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
       <div class="status" id="vmsg" role="status"></div>
       <div class="term" id="term" aria-label="Perfhound live log"></div>
       <div class="result" id="res"></div>
+      <div class="why" id="why"></div>
     </div>
   </section>
 
@@ -301,6 +316,32 @@ async function verifyLocal() {
   step("queue", "done"); step("bench", "done"); step("read", "done"); $("scan").classList.remove("on");
   vm.textContent = `Finished on this computer in ${Math.round(d.elapsed)} s`;
   showResult(d.result, d.result.subject);
+  if (d.result.stopped === "confident" && d.result.culprit) explain(d.result);
+}
+async function explain(r) {
+  const e = r.evidence || {}, cal = e.calibration || {}, cf = e.confirm, idx = sha => commits.findIndex(c => c.sha === sha);
+  const ms = v => (1000 * v).toFixed(2) + " ms", pct = v => ((v - 1) * 100).toFixed(1) + " %";
+  const ci = idx(r.culprit), short = sha => `<code>${esc(sha.slice(0, 8))}</code>`;
+  const seen = new Set(), tl = (e.tests_log || []).slice().reverse().filter(t => !seen.has(t.commit) && seen.add(t.commit)).reverse();   // last verdict per commit
+  const goods = tl.filter(t => t.verdict === "good" && idx(t.commit) >= 0 && idx(t.commit) < ci).sort((a, b) => idx(b.commit) - idx(a.commit));
+  const bads = tl.filter(t => t.verdict === "bad" && idx(t.commit) >= ci).sort((a, b) => idx(a.commit) - idx(b.commit));
+  const rej = (e.queue || []).filter(q => q.decision === "reject");
+  const items = [];
+  if (cal.good_seconds) items.push(`<b>The slowdown is real.</b><p>The good version ran in ${ms(cal.good_seconds)} and the bad one in ${ms(cal.bad_seconds)}: ${pct(cal.ratio)} slower, against run-to-run noise of about ${(100 * cal.noise).toFixed(1)} % (${cal.runs_each} runs each).</p>`);
+  if (cf) { const w = Math.min(100, 100 / cf.ratio);
+    items.push(`<b>It is slower than its own parent.</b><p>Measured head to head in ${cf.pairs} alternating pairs, the commit ran ${pct(cf.ratio)} slower than its parent ${short(cf.parent)}; the sequential test's evidence score (${(+cf.llr).toFixed(2)}) passed its threshold, so the final check confirmed it.</p>
+      <div class="vs"><span>parent</span><span class="bar"><i style="width:${w.toFixed(0)}%;background:var(--ok)"></i></span><span>1.00×</span><span>culprit</span><span class="bar"><i style="width:100%;background:var(--acc)"></i></span><span>${(+cf.ratio).toFixed(2)}×</span></div>`); }
+  if (goods.length || bads.length) items.push(`<b>The measurements close in on it.</b><p>${e.tests} tests over ${e.candidates} commits.${goods.length ? ` The nearest earlier commit measured fast was ${short(goods[0].commit)} (commit ${idx(goods[0].commit) + 1});` : ""} from the culprit (commit ${ci + 1}) on, every tested commit was slow.</p>
+      <div class="chips2">${goods.slice(0, 4).reverse().map(t => `<span class="g">${esc(t.commit.slice(0, 7))} fast</span>`).join("")}<span class="b" style="border-color:var(--acc)">${esc(r.culprit.slice(0, 7))} slow</span>${bads.filter(t => t.commit !== r.culprit).slice(0, 3).map(t => `<span class="b">${esc(t.commit.slice(0, 7))} slow</span>`).join("")}</div>`);
+  if (rej.length) items.push(`<b>The top text suspects were ruled out.</b><p>${rej.length} commits ranked most suspicious by their messages were measured against their parents and showed no slowdown (ratios ${rej.map(q => (+q.ratio).toFixed(2) + "×").join(", ")}).</p>`);
+  items.push(`<b>Confidence ${(100 * r.confidence).toFixed(1)} %.</b><p>Perfhound's probability that this is the commit, after ${r.runs} benchmark runs in ${Math.round(e.seconds || 0)} s; it would have answered "uncertain" below its threshold.</p>`);
+  const box = $("why");
+  box.innerHTML = `<h3>Why this commit?</h3><ol>${items.map((t, i) => `<li><span class="i">${i + 1}</span><div>${t}</div></li>`).join("")}<li id="whyfiles"><span class="i">${items.length + 1}</span><div><b>What it changed.</b><p>Loading the commit's files from GitHub…</p></div></li></ol>`;
+  box.className = "why on";
+  try { const c = await gh(`/repos/${state.repo}/commits/${r.culprit}`);
+    const f = (c.files || []), shown = f.slice(0, 8);
+    $("whyfiles").querySelector("div").innerHTML = `<b>What it changed.</b><p>${f.length} files, +${c.stats?.additions ?? "?"} −${c.stats?.deletions ?? "?"} lines: ${shown.map(x => `<code>${esc(x.filename)}</code>`).join(", ")}${f.length > shown.length ? " …" : ""}. ${esc((c.commit.message.split("\n").slice(2).join(" ").trim()).slice(0, 220))}</p>`;
+  } catch { $("whyfiles").querySelector("div").innerHTML = `<b>What it changed.</b><p><a href="https://github.com/${esc(state.repo)}/commit/${esc(r.culprit)}" target="_blank" rel="noopener">See the diff on GitHub</a>.</p>`; }
 }
 
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 3600); }
@@ -406,7 +447,7 @@ document.querySelectorAll("#steps li").forEach(li => li.dataset.n = li.querySele
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 async function verify() {
-  const vm = $("vmsg"); vm.className = "status"; $("res").className = "result"; culprit = ""; render();
+  const vm = $("vmsg"); vm.className = "status"; $("res").className = "result"; $("why").className = "why"; culprit = ""; render();
   ["send", "queue", "bench", "read"].forEach(k => step(k, ""));
   if (mode === "local") {
     if (!$("bench").value.trim()) { $("bench").focus(); vm.className = "status err"; vm.textContent = "Give the benchmark command that shows the slowdown."; return; }
@@ -448,6 +489,7 @@ async function verify() {
     step("read", "done"); $("scan").classList.remove("on");
     vm.innerHTML = `Run #${esc(run.run_number)} finished · ${link}`;
     showResult(kv, (human?.message || "").replace(/^Perfhound: culprit \S+ — /, ""));
+    if (kv.stopped === "confident") { $("why").innerHTML = `<h3>Why this commit?</h3><p class="note">The full evidence (calibration, the head-to-head check against its parent, every test) is in the run's log: <a href="${esc(run.html_url)}" target="_blank" rel="noopener">open it on GitHub</a>. Run on this computer to see it here.</p>`; $("why").className = "why on"; }
   } catch (err) { vm.className = "status err"; vm.textContent = err.message; $("scan").classList.remove("on"); document.querySelectorAll("#steps li.run").forEach(li => step(li.dataset.k, "fail")); }
   $("ver").disabled = false;
 }
