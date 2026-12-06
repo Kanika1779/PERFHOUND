@@ -1,39 +1,66 @@
-# Copy this file into ANY GitHub repository as .github/workflows/perfhound.yml
-# Gateway: github.com/Kanika1779/PERFHOUND_gateway
+# Perfhound on GitHub's own runners: an end-to-end demo of this repository's action (action.yml).
+# Actions tab -> "perfhound" -> Run workflow. Nothing runs on push.
+# Default inputs reproduce a real regression: networkx 3.2 -> 3.3 slowed nx.has_path on small graphs; the
+# known culprit is eec4012 ("Transmogrify `_dispatchable` objects into functions", #7298). Change the inputs to
+# try another public Python repository.
 name: perfhound
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
+      repository:
+        description: "Repository to search (owner/name)"
+        default: "networkx/networkx"
       good:
         description: "Last fast commit / tag"
-        required: false
-        default: ""
+        default: "networkx-3.2"
       bad:
-        description: "First slow commit / tag / branch"
-        required: false
-        default: ""
+        description: "Slow commit / tag / branch"
+        default: "networkx-3.3"
+      benchmark:
+        description: "Command whose printed number (or wall time) is measured"
+        default: >-
+          python -c "import timeit, networkx as nx; G = nx.path_graph(3); t = min(timeit.repeat(lambda: [nx.has_path(G, 0, 2) for _ in range(2000)], number=1, repeat=10)); print('took', t)"
+      metric-regex:
+        description: "Number to read from the output (empty = wall time)"
+        default: "took ([0-9.eE+-]+)"
+      expected:
+        description: "Optional: the culprit you expect (prefix); the run fails if another commit is named"
+        default: "eec4012"
 
 permissions:
   contents: read
-  pull-requests: read
-  issues: read
 
 jobs:
-  fetch:
+  find-slow-commit:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4          # the repository to search, full history
         with:
+          repository: ${{ inputs.repository }}
           fetch-depth: 0
+      - uses: actions/checkout@v4          # this repository = the Perfhound action
+        with:
+          path: .perfhound-action
       - id: perfhound
-        uses: Kanika1779/PERFHOUND_gateway@main
+        uses: ./.perfhound-action
         with:
           good: ${{ inputs.good }}
           bad: ${{ inputs.bad }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: perfhound-range
-          path: ${{ steps.perfhound.outputs.file }}
+          benchmark: ${{ inputs.benchmark }}
+          metric-regex: ${{ inputs.metric-regex }}
+      - name: Check the answer
+        env:
+          CULPRIT: ${{ steps.perfhound.outputs.culprit }}
+          SUBJECT: ${{ steps.perfhound.outputs.subject }}
+          RUNS: ${{ steps.perfhound.outputs.runs }}
+          EXPECTED: ${{ inputs.expected }}
+        run: |
+          echo "culprit: $CULPRIT"
+          echo "         $SUBJECT"
+          echo "runs:    $RUNS"
+          if [ -n "$EXPECTED" ] && [[ "$CULPRIT" != "$EXPECTED"* ]]; then
+            echo "::error::expected $EXPECTED, got '$CULPRIT'"
+            exit 1
+          fi

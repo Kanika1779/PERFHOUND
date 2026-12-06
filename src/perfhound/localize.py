@@ -5,7 +5,7 @@
 
 Degrades gracefully instead of failing:
     no fastembed installed      -> BM25 ranking instead of hybrid
-    no GEMINI_API_KEY / --no-llm -> retrieval prior only
+    LLM re-scoring only with --llm (and GEMINI_API_KEY); default: retrieval prior only
     good and bad not different   -> "no change on this machine", no culprit is invented
 """
 

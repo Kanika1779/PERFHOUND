@@ -159,7 +159,7 @@ def cmd_localize(args) -> int:
             raise SystemExit(f"no case named {args.case!r} in {args.spec}")
     for case in cases:
         print(f"== {case.case_id}")
-        report = localize_case(case, retriever=args.retriever, llm="none" if args.no_llm else "auto", model=args.model,
+        report = localize_case(case, retriever=args.retriever, llm="auto" if (args.llm and not args.no_llm) else "none", model=args.model,
                                dry_run=args.dry_run, runner_options={"inner_repeat": args.repeat, "stat": args.stat},
                                github=_github_provider(args.github_fields) if args.github else None,
                                execution=not args.no_execution, strategy=args.strategy,
@@ -201,7 +201,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("spec")
     s.add_argument("--case", help="only the case with this name")
     s.add_argument("--dry-run", action="store_true", help="show the prior (suspects) without running benchmarks")
-    s.add_argument("--no-llm", action="store_true", help="retrieval prior only")
+    s.add_argument("--llm", action="store_true",
+                   help="also let an LLM (Gemini, needs GEMINI_API_KEY) re-score the top suspects. Off by default: "
+                        "in the evaluation it added no measurable benefit over retrieval and was not deterministic")
+    s.add_argument("--no-llm", action="store_true", help="retrieval prior only (the default; kept for old scripts)")
     s.add_argument("--retriever", choices=["auto", "hybrid", "bm25"], default="auto")
     s.add_argument("--model", help="Gemini model (default: perfhound.llm.client.DEFAULT_MODEL)")
     s.add_argument("--repeat", type=int, default=5, help="repetitions inside one process (script workloads)")
@@ -209,7 +212,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="one process's repetitions -> one sample; 'min' is steadiest on a noisy laptop")
     s.add_argument("--report", help="write a JSON report here")
     s.add_argument("--strategy", choices=["hybrid", "queue", "bisect"], default="hybrid",
-                   help="hybrid (default): check the top-5 LLM suspects against their parents, then bisection; "
+                   help="hybrid (default): check the top-ranked suspects against their parents, then bisection; "
                         "queue: suspects in ranking order only; bisect: bisection only")
     s.add_argument("--llm-shortlist-only", action="store_true",
                    help="ablation: the LLM scores only the top 10-20 commits instead of every commit")

@@ -45,7 +45,7 @@ inputs:
     required: false
     default: "min"
   gemini-api-key:
-    description: "Optional. With a Gemini key an LLM reads every commit to rank suspects; without one the ranking uses retrieval + execution trace."
+    description: "Optional, off unless given. With a Gemini key an LLM also re-scores the suspects; without one the ranking uses retrieval + execution trace (in the evaluation the LLM added no measurable benefit)."
     required: false
     default: ""
   github-prs:

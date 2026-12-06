@@ -11,6 +11,8 @@ each round (slow drift spreads over all commits instead of hitting one). Strateg
 draw from these recorded samples: same real noise for every method -> fair comparison,
 and re-running an experiment costs seconds. Live mode stays for demos.
 
+Endpoints (good, bad) get --endpoint-samples samples, spread evenly over the rounds and shuffled in with the
+commits, so calibration uses samples taken at the same times as the commits' samples.
 Output: <out>/<case>.json, rewritten after every round (resumable: re-run continues).
 The culprit is stored for SCORING only; replay code must not show it to strategies.
 """
@@ -123,6 +125,12 @@ def main() -> int:
                     while min(len(v) for v in rec["samples"].values()) < args.samples:
                         rnd = min(len(v) for v in rec["samples"].values()) + 1
                         order = [c for c in commits if len(rec["samples"][c]) < rnd]
+                        # endpoints: their extra samples are spread over the rounds (interleaved with the commits),
+                        # not taken after them - under time-varying load, samples taken later are biased (the
+                        # real-load recording of 6 Dec 2026 shifted by up to 25 %)
+                        target = min(args.endpoint_samples, -(-args.endpoint_samples * rnd // args.samples))
+                        for c in (commits[0], commits[-1]):
+                            order += [c] * max(0, target - len(rec["samples"][c]) - (c in order))
                         rng.shuffle(order)
                         t_round = time.perf_counter()
                         for c in order:
