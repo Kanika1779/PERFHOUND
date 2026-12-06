@@ -124,7 +124,7 @@ button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
       <details><summary>Advanced: printed metric and GitHub token</summary>
         <label for="rx">Number the benchmark prints (regex; empty = wall time)</label>
         <input id="rx" placeholder="took ([0-9.eE+-]+)">
-        <label for="tok">GitHub token (needed for Verify)</label>
+        <label for="tok">GitHub token (only for Verify on a GitHub machine)</label>
         <input id="tok" type="password" placeholder="github_pat_…">
         <p class="note">Kept only in this tab's memory and sent only to api.github.com.</p>
       </details>
@@ -132,6 +132,14 @@ button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
     </form>
 
     <style>
+    .where{display:grid;grid-template-columns:1fr 1fr;margin-top:14px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+    .where button{border:0;border-radius:0;min-height:44px;font-weight:500;background:var(--card);display:flex;gap:8px;align-items:center;justify-content:center}
+    .where button.on{background:var(--ink);color:var(--bg)}
+    .led{width:9px;height:9px;border-radius:50%;background:#8a9a9f}
+    .led.up{background:#46d39a;box-shadow:0 0 0 3px #46d39a44}
+    .term{display:none;margin-top:14px;background:#0a1316;color:#cfe3e6;border-radius:12px;padding:12px 14px;font:12px/1.55 "JetBrains Mono",monospace;height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid #1f3238}
+    .term.on{display:block}
+    .term .g{color:#46d39a}.term .b{color:#ff8f84}.term .h{color:#ffb199}.term .c{color:#ff5a1f;font-weight:700}
     .steps{list-style:none;margin:16px 0 0;padding:0;position:relative}
     .steps li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;padding:10px 0;color:var(--mute);transition:color .3s}
     .steps li .d{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center;font:700 11px "JetBrains Mono",monospace;background:var(--card);position:relative;z-index:1}
@@ -152,15 +160,21 @@ button:disabled{opacity:.4;cursor:not-allowed;box-shadow:none}
     </style>
     <div class="card" id="vcard">
       <h2><span class="n">3</span>Verify by measurement</h2>
-      <p class="note" style="margin:10px 0 0">Perfhound's GitHub Action benchmarks the commits it needs on a fresh GitHub machine, decides each step with a sequential test, confirms the answer against its parent, and says "uncertain" rather than guess.</p>
+      <div class="where" role="group" aria-label="Where Perfhound runs">
+        <button type="button" id="m1" class="on"><span class="led" id="led"></span>This computer</button>
+        <button type="button" id="m2">GitHub machine</button>
+      </div>
+      <p class="note" id="engnote"></p>
+
       <ol class="steps" id="steps">
-        <li data-k="send"><span class="d">1</span><span>Start the run on GitHub</span></li>
-        <li data-k="queue"><span class="d">2</span><span>Get a GitHub machine</span></li>
+        <li data-k="send"><span class="d">1</span><span id="slabel">Send the job to the engine</span></li>
+        <li data-k="queue"><span class="d">2</span><span id="qlabel">Prepare the repository</span></li>
         <li data-k="bench"><span class="d">3</span><span>Benchmark and test commits</span></li>
         <li data-k="read"><span class="d">4</span><span>Read the verdict</span></li>
       </ol>
       <div class="btns"><button class="acc" type="button" id="ver" disabled>Verify the culprit</button></div>
       <div class="status" id="vmsg" role="status"></div>
+      <div class="term" id="term" aria-label="Perfhound live log"></div>
       <div class="result" id="res"></div>
     </div>
   </section>
@@ -234,7 +248,60 @@ footer{margin:48px 0 32px;font-size:13px;color:var(--mute);display:flex;justify-
 const ACTION_REPO = "Kanika1779/PERFHOUND", WORKFLOW = "perfhound.yml", PAGE = 40;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let commits = [], state = {repo: "", good: "", bad: ""}, culprit = "", order = "rank", shown = PAGE;
+let commits = [], state = {repo: "", good: "", bad: ""}, culprit = "", order = "rank", shown = PAGE, mode = "local", engineUp = false;
+const ENGINE = "http://127.0.0.1:8765";
+async function probe() {
+  try { const r = await fetch(ENGINE + "/health", {cache: "no-store"}); engineUp = r.ok; } catch { engineUp = false; }
+  $("led").className = "led" + (engineUp ? " up" : "");
+  if (mode === "local") $("engnote").innerHTML = engineUp
+    ? "Perfhound engine connected: the benchmarks run on this computer, starting immediately, and its decisions stream below."
+    : "Engine not running. Start it on this computer with <code>python scripts/serve.py</code> in the Perfhound folder, or switch to a GitHub machine.";
+  else $("engnote").textContent = "Runs Perfhound's GitHub Action on a fresh GitHub machine; needs a token under Advanced. GitHub may queue the run for a few minutes.";
+  $("qlabel").textContent = mode === "local" ? "Prepare the repository" : "Get a GitHub machine";
+  $("slabel").textContent = mode === "local" ? "Send the job to the engine" : "Start the run on GitHub";
+}
+function setMode(m) { mode = m; $("m1").classList.toggle("on", m === "local"); $("m2").classList.toggle("on", m === "gh"); probe(); }
+function term(lines) {
+  const t = $("term");
+  t.insertAdjacentHTML("beforeend", lines.map(l => { const e = esc(l);
+    const cls = /CULPRIT|ACCEPT/.test(l) ? "c" : /-> good|REJECT/.test(l) ? "g" : /-> bad|ERROR|failed/i.test(l) ? "b" : /^(==|\$|calibration|queue:|bisection:|most suspicious)/.test(l.trim()) ? "h" : "";
+    return cls ? `<span class="${cls}">${e}</span>\n` : e + "\n"; }).join(""));
+  t.scrollTop = t.scrollHeight;
+}
+function showResult(kv, subjectFallback, footer) {
+  culprit = kv.culprit || "";
+  const c = commits.find(x => x.sha === culprit);
+  $("res").innerHTML = culprit && kv.stopped === "confident"
+    ? `<div class="note">Culprit found</div><div class="big">${esc(culprit.slice(0, 10))}</div><div>${esc(c ? c.subject : subjectFallback)}</div>
+       <div class="kv"><span>confidence <b>${esc((100 * +kv.confidence).toFixed(1))} %</b></span><span>benchmark runs <b>${esc(kv.runs)}</b></span>${c ? `<span>word-match rank <b>#${c.rank}</b> of ${commits.length}</span>` : ""}${c?.pr ? `<span><a href="https://github.com/${esc(state.repo)}/pull/${esc(c.pr)}" target="_blank" rel="noopener">PR <b>#${esc(c.pr)}</b></a></span>` : ""}</div>${footer || ""}`
+    : `<div class="big" style="color:var(--ink)">No confident culprit</div><div class="kv"><span>outcome <b>${esc(kv.stopped)}</b></span><span>benchmark runs <b>${esc(kv.runs)}</b></span>${culprit ? `<span>best lead <b>${esc(culprit.slice(0, 8))}</b></span>` : ""}</div><p class="note">Perfhound reports this instead of guessing: the measurements did not settle on one commit. Run it again on a quieter machine.</p>${footer || ""}`;
+  if (kv.stopped !== "confident") culprit = "";
+  $("res").className = "result on"; shown = PAGE; render();
+  if (culprit) { window.scrollTo({top: 0, behavior: "smooth"}); toast("Culprit pinned on the trail: " + culprit.slice(0, 8)); }
+}
+async function verifyLocal() {
+  const vm = $("vmsg"); $("term").innerHTML = ""; $("term").classList.add("on");
+  if (!engineUp) await probe();
+  if (!engineUp) throw new Error("The Perfhound engine is not running on this computer: start python scripts/serve.py, or switch to a GitHub machine.");
+  step("send", "run");
+  const r = await fetch(ENGINE + "/verify", {method: "POST", headers: {"content-type": "application/json"},
+    body: JSON.stringify({repository: state.repo, good: state.good, bad: state.bad, benchmark: $("bench").value.trim(), metric_regex: $("rx").value.trim()})});
+  const j = await r.json(); if (!r.ok) throw new Error(j.error || "the engine refused the job");
+  step("send", "done"); step("queue", "run");
+  let next = 0, d;
+  while (true) {
+    await sleep(800);
+    d = await (await fetch(`${ENGINE}/jobs/${j.job}?since=${next}`, {cache: "no-store"})).json();
+    if (d.log.length) term(d.log); next = d.next;
+    if (d.phase === "search") { step("queue", "done"); step("bench", "run"); }
+    vm.textContent = `Running on this computer · ${Math.floor(d.elapsed / 60)}:${String(Math.floor(d.elapsed % 60)).padStart(2, "0")}`;
+    if (d.status !== "running") break;
+  }
+  if (d.status !== "done") throw new Error(d.error || "Perfhound failed; see the log.");
+  step("queue", "done"); step("bench", "done"); step("read", "done"); $("scan").classList.remove("on");
+  vm.textContent = `Finished on this computer in ${Math.round(d.elapsed)} s`;
+  showResult(d.result, d.result.subject);
+}
 
 function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toast.h); toast.h = setTimeout(() => el.classList.remove("on"), 3600); }
 
@@ -341,25 +408,34 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function verify() {
   const vm = $("vmsg"); vm.className = "status"; $("res").className = "result"; culprit = ""; render();
   ["send", "queue", "bench", "read"].forEach(k => step(k, ""));
+  if (mode === "local") {
+    if (!$("bench").value.trim()) { $("bench").focus(); vm.className = "status err"; vm.textContent = "Give the benchmark command that shows the slowdown."; return; }
+    $("ver").disabled = true; $("scan").classList.add("on");
+    try { await verifyLocal(); } catch (err) { vm.className = "status err"; vm.textContent = err.message; $("scan").classList.remove("on"); document.querySelectorAll("#steps li.run").forEach(li => step(li.dataset.k, "fail")); }
+    $("ver").disabled = false; return;
+  }
+  $("term").classList.remove("on");
   if (!$("tok").value.trim()) { document.querySelector("details").open = true; $("tok").focus(); vm.className = "status err"; vm.textContent = "Verify starts a run on GitHub: paste a token with Actions read and write access under Advanced."; return; }
   if (!$("bench").value.trim()) { $("bench").focus(); vm.className = "status err"; vm.textContent = "Give the benchmark command that shows the slowdown."; return; }
   $("ver").disabled = true; step("send", "run"); $("scan").classList.add("on");
-  const t0 = Date.now() - 5000;
   try {
+    const before = await gh(`/repos/${ACTION_REPO}/actions/workflows/${WORKFLOW}/runs?per_page=1`);
+    const lastId = (before.workflow_runs || [])[0]?.id || 0;   // the newest run before ours: no clocks involved
     await gh(`/repos/${ACTION_REPO}/actions/workflows/${WORKFLOW}/dispatches`, {method: "POST", body: JSON.stringify({ref: "main",
       inputs: {repository: state.repo, good: state.good, bad: state.bad, benchmark: $("bench").value.trim(), "metric-regex": $("rx").value.trim(), expected: ""}})});
     step("send", "done"); step("queue", "run"); vm.textContent = "Waiting for GitHub to start the run…";
     let run = null;
-    for (let i = 0; i < 40 && !run; i++) { await sleep(4000);
-      const rs = await gh(`/repos/${ACTION_REPO}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&per_page=5`);
-      run = (rs.workflow_runs || []).find(r => Date.parse(r.created_at) >= t0) || null; }
+    for (let i = 0; i < 60 && !run; i++) { await sleep(3000);
+      const rs = await gh(`/repos/${ACTION_REPO}/actions/workflows/${WORKFLOW}/runs?per_page=5`);
+      run = (rs.workflow_runs || []).filter(r => r.id > lastId).pop() || null; }
     if (!run) throw new Error("The run did not appear; check the Actions tab of " + ACTION_REPO + ".");
     const link = `<a href="${esc(run.html_url)}" target="_blank" rel="noopener">live log</a>`, start = Date.now();
     while (true) {
       run = await gh(`/repos/${ACTION_REPO}/actions/runs/${run.id}`);
       if (run.status === "in_progress") { step("queue", "done"); step("bench", "run"); }
+      else if (run.status === "queued") vm.innerHTML = `Run #${esc(run.run_number)} is queued: GitHub has not assigned a machine yet (this can take a few minutes) · ${link}`;
       const s = Math.floor((Date.now() - start) / 1000);
-      vm.innerHTML = `Run #${esc(run.run_number)} · ${esc(run.status.replace("_", " "))} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · ${link}`;
+      if (run.status !== "queued") vm.innerHTML = `Run #${esc(run.run_number)} · ${esc(run.status.replace("_", " "))} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} · ${link}`;
       if (run.status === "completed") break;
       await sleep(5000);
     }
@@ -370,14 +446,8 @@ async function verify() {
     if (!line) throw new Error(run.conclusion === "success" ? "The run finished without a result line." : "The run failed (" + run.conclusion + "); open the live log.");
     const kv = Object.fromEntries(line.message.trim().split(/\s+/).map(p => p.split("=")));
     step("read", "done"); $("scan").classList.remove("on");
-    culprit = kv.culprit || "";
-    const c = commits.find(x => x.sha === culprit);
-    $("res").innerHTML = culprit
-      ? `<div class="note">Culprit found</div><div class="big">${esc(culprit.slice(0, 10))}</div><div>${esc(c ? c.subject : (human?.message || "").replace(/^Perfhound: culprit \S+ — /, ""))}</div>
-         <div class="kv"><span>confidence <b>${esc((100 * +kv.confidence).toFixed(1))} %</b></span><span>benchmark runs <b>${esc(kv.runs)}</b></span>${c ? `<span>word-match rank <b>#${c.rank}</b> of ${commits.length}</span>` : ""}${c?.pr ? `<span><a href="https://github.com/${esc(state.repo)}/pull/${esc(c.pr)}" target="_blank" rel="noopener">PR <b>#${esc(c.pr)}</b></a></span>` : ""}</div>`
-      : `<div class="big" style="color:var(--ink)">No confident culprit</div><div class="kv"><span>outcome <b>${esc(kv.stopped)}</b></span><span>benchmark runs <b>${esc(kv.runs)}</b></span></div><p class="note">Perfhound reports this instead of guessing: the change was not clear on GitHub's machine.</p>`;
-    $("res").className = "result on"; vm.innerHTML = `Run #${esc(run.run_number)} finished · ${link}`; shown = PAGE; render();
-    if (culprit) { window.scrollTo({top: 0, behavior: "smooth"}); toast("Culprit pinned on the trail: " + culprit.slice(0, 8)); }
+    vm.innerHTML = `Run #${esc(run.run_number)} finished · ${link}`;
+    showResult(kv, (human?.message || "").replace(/^Perfhound: culprit \S+ — /, ""));
   } catch (err) { vm.className = "status err"; vm.textContent = err.message; $("scan").classList.remove("on"); document.querySelectorAll("#steps li.run").forEach(li => step(li.dataset.k, "fail")); }
   $("ver").disabled = false;
 }
@@ -393,6 +463,9 @@ $("o1").addEventListener("click", () => { order = "rank"; $("o1").classList.add(
 $("o2").addEventListener("click", () => { order = "hist"; $("o2").classList.add("on"); $("o1").classList.remove("on"); render(); });
 $("more").addEventListener("click", () => { shown += PAGE; render(); });
 $("ver").addEventListener("click", verify);
+$("m1").addEventListener("click", () => setMode("local"));
+$("m2").addEventListener("click", () => setMode("gh"));
+probe(); setInterval(probe, 8000);
 $("items").addEventListener("click", e => { if (e.target.closest("a")) return; const it = e.target.closest(".it"); if (it) details(it); });
 $("items").addEventListener("keydown", e => { if (e.key === "Enter" && e.target.classList.contains("it")) details(e.target); });
 $("tsvg").addEventListener("click", e => { const i = e.target.dataset?.i; if (i == null) return; const sha = commits[+i].sha;
